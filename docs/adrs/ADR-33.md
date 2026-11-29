@@ -43,11 +43,12 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
    (unsupported-currency).
 7. Staleness gate: captured events older than `ingest.max-event-age` are stored `STALE` and not forwarded (detection
    windows use broker ingest time).
-8. The inbox records the server-side `received_at`. One active poller publishes pending rows to `payment.events`
-   in `received_at` order per account and sets `received_at` as the Kafka record timestamp, so poller backlog does
+8. The inbox records the server-side `received_at`. One active poller publishes pending rows to `payment.events`,
+   scanning in `received_at` order, and sets `received_at` as the Kafka record timestamp, so poller backlog does
    not shift detection time. Requires `payment.events` to use `message.timestamp.type=CreateTime`. Rows newer than
-   `ingest.poller.settle-delay` (2s) are not published, so out-of-order commits cannot invert per-account order,
-   and a failed send stops the batch. Publishing is at-least-once; detection dedups on `eventId`.
+   `ingest.poller.settle-delay` (2s) are not published, which narrows the window in which out-of-order commits can
+   invert order. Per-account order is best effort, not guaranteed. A failed send stops the batch, and a cycle stops
+   at `ingest.poller.cycle-budget` (10s). Publishing is at-least-once; detection dedups on `eventId`.
 
 ## Alternatives Considered
 
