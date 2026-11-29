@@ -132,6 +132,7 @@ rpe:
 triage:
   prompt-version: v1
   llm:
+    provider-tag: openai
     time-limit-ms: 12000          # hard cap; cancelRunningFuture=true
     slow-call-ms: 8000            # CB sees degradation as latency before errors
     slow-rate-threshold: 50
@@ -144,6 +145,9 @@ triage:
     retry-max-attempts: 3         # initial + 2 retries — transport/429/5xx ONLY
     retry-backoff-ms: 1000
     max-tool-rounds: 3            # tool rounds before the verdict call; ceiling 3, ollama-local sets 1
+  kafka:
+    max-poll-records: 5               # 5 x ~53s worst case < 300s poll interval
+    max-poll-interval-ms: 300000
   sweep:
     stale-after: 5m
     batch: 50

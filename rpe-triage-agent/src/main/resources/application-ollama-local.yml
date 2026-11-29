@@ -1,6 +1,4 @@
-# Dev-only profile: local Ollama via the OpenAI-compatible /v1 endpoint.
-# Correctness testing only; not a performance or production profile.
-
+# Local Ollama via OpenAI-compatible /v1. Correctness testing only; never prod.
 spring:
   ai:
     openai:
@@ -10,6 +8,8 @@ spring:
         timeout: 50s                       # above TimeLimiter; socket backstop
         options:
           model: ${TRIAGE_OLLAMA_MODEL}    # no default; fail fast if unset
+  lifecycle:
+    timeout-per-shutdown-phase: 60s        # above 45s LLM time limit
 
 triage:
   llm:
@@ -17,11 +17,18 @@ triage:
     time-limit-ms: 45000
     slow-call-ms: 30000
     rpm: 1000                              # no billing breaker locally
-    max-tool-rounds: 1                     # 3B emits a tool call instead of the verdict after round 1
+    max-tool-rounds: 1                     # 3B emits tool call instead of verdict after round 1
+    retry-max-attempts: 1                  # keeps poll budget deterministic
+  dev:
+    log-prompts: true                      # prompts contain event data; local only
   kafka:
     # Poll budget: 1 record x 2 calls x 45s = 90s < 300s max.poll.interval.ms
     max-poll-records: 1
     max-poll-interval-ms: 300000
+
+logging:
+  level:
+    triage.prompt.dev: DEBUG
 
 management:
   otlp:
