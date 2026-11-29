@@ -3,12 +3,14 @@ package io.rpe.ingest.config;
 import io.rpe.ingest.inbox.InboxRepository;
 import io.rpe.ingest.mapping.PaymentEventMapper;
 import io.rpe.ingest.mapping.RazorpayWebhookParser;
+import io.rpe.ingest.poller.MonotonicTicker;
 import io.rpe.ingest.security.WebhookSignatureVerifier;
 import io.rpe.ingest.service.WebhookIngestService;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Clock;
 import java.util.List;
 
 /**
@@ -50,5 +52,20 @@ class IngestConfig {
                                               InboxRepository inbox) {
         return new WebhookIngestService(verifier, parser, mapper, inbox);
     }
-}
 
+    /**
+     * Injected into the poller so cycle timing is testable.
+     */
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    /**
+     * Monotonic source for the poller's cycle budget.
+     */
+    @Bean
+    MonotonicTicker monotonicTicker() {
+        return System::nanoTime;
+    }
+}
