@@ -5,9 +5,10 @@ set -uo pipefail
 TIMEOUT="${TIMEOUT:-60}"   # seconds to poll each positive assertion
 SETTLE="${SETTLE:-15}"     # grace before negative / stability checks
 TRIAGE="${TRIAGE:-0}"      # 1 = rpe-triage-agent is running
+INGEST="${INGEST:-0}"      # 1 = run_e2e.sh ran with INGEST=1 (section 7)
 FRESH="${FRESH:-0}"        # 1 = DB and Redis were reset; also assert totals
 DUP_ALERT_ID="4b7c2b8e-0000-4000-8000-000000000001"
-A="alert.processed_alerts"; O="detection.outbox"; T="triage.triaged_alerts"
+A="alert.processed_alerts"; O="detection.outbox"; T="triage.triaged_alerts"; I="ingest.inbox"
 PASS=0; FAIL=0
 
 psql_q() { docker compose exec -T postgres psql -U rpe -d rpe -Atc "$1" | tr -d '[:space:]'; }
@@ -88,7 +89,19 @@ main() {
     expect A9 "totals: 6 processed_alerts" "SELECT count(*) FROM $A" "6"
   fi
 
+  if [[ "$INGEST" == "1" ]]; then
+    expect I1 "ingest: new webhook PUBLISHED" "SELECT status FROM $I WHERE event_id='evt_e2e_ingest_01'" "PUBLISHED"
+    expect I4 "ingest: no accountId REJECTED" \
+      "SELECT status||':'||coalesce(reason,'') FROM $I WHERE event_id='evt_e2e_ingest_rej_01'" "REJECTED:missing-account-id"
+  fi
+
   sleep "$SETTLE"
+
+  if [[ "$INGEST" == "1" ]]; then
+    once I2 "ingest: duplicate webhook kept 1 row" "SELECT count(*) FROM $I WHERE payment_id='pay_e2e_ingest_01'" "1"
+    once I3 "ingest: bad signature stored nothing" "SELECT count(*) FROM $I WHERE event_id='evt_e2e_ingest_badsig'" "0"
+  fi
+
   once A1  "clean: no alerts"          "SELECT count(*) FROM $A WHERE account_id LIKE 'acct-clean-%'" "0"
   once A1o "clean: no outbox rows"     "SELECT count(*) FROM $O WHERE account_id LIKE 'acct-clean-%'" "0"
   once A4a "geo below: no alert"       "SELECT count(*) FROM $A WHERE account_id='acct-geo-below-01'" "0"
