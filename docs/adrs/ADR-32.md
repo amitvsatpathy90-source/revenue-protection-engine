@@ -2,9 +2,9 @@
 asset_id: adr-32-per-alert-time-budget-vs-shutdown-windows
 asset_path: docs/adrs/ADR-32.md
 asset_type: adr
-version: 1.0.0
+version: 1.1.0
 created: 2026-11-21
-last_updated: 2026-11-21
+last_updated: 2026-11-30
 status: PROPOSED
 reversal_cost: LOW
 owner: amit
@@ -16,7 +16,9 @@ tags: [ triage, graceful-shutdown, kubernetes, timelimiter, tool-rounds, lab-mea
 ## Status
 
 `PROPOSED` — flips to `ACCEPTED` when the windows below are applied and verified at the k8s T0 gate.
-Related: ADR-22 (graceful shutdown; risk R4), ADR-15 §3.3 (tool-round cap), ADR-31.
+Related: ADR-22 (graceful shutdown; risk R4), ADR-15 §3.3 (tool-round cap), ADR-31. Partially applied (2026-11-30):
+ollama-local sets timeout-per-shutdown-phase: 60s. The default profile (25s) and 33-triage.yaml (45s grace) are
+unchanged.
 
 ## Context
 
@@ -63,6 +65,8 @@ Keep `timeout-per-shutdown-phase` below the k8s grace period (ADR-22 R4).
 - Not verified: behavior when SIGKILL pre-empts a triage. `PendingTriageSweep` exists for stale pending rows; its
   production staleness value was not re-checked here.
 - Windows are tuned constants that must stay in sync across `application.yml`, `33-triage.yaml` and ADR-22.
+- ollama-local's 60s covers one 45s call, not the 90s two-call worst case above. Dev-only with no k8s SIGKILL window, so
+  a shutdown during the second call can be cut at 60s.
 
 ## Reversal Cost
 
@@ -70,6 +74,7 @@ LOW. Revert two numbers and their comments.
 
 ## Changelog
 
-| Version | Date       | Author | Description                                                                     |
-|---------|------------|--------|---------------------------------------------------------------------------------|
-| 1.0.0   | 2026-11-21 | @amit  | Initial — PROPOSED. Records the worst-case budget gap and the proposed windows. |
+| Version | Date       | Author | Description                                                                                             |
+|---------|------------|--------|---------------------------------------------------------------------------------------------------------|
+| 1.0.0   | 2026-11-21 | @amit  | Initial — PROPOSED. Records the worst-case budget gap and the proposed windows.                         |
+| 1.1.0   | 2026-11-30 | @amit  | Records partial application (`ollama-local` 60s) and its gap versus the 90s worst case. Still PROPOSED. |

@@ -2,10 +2,10 @@
 asset_id: adr-33-rpe-ingest-service
 asset_path: docs/adrs/ADR-33.md
 asset_type: adr
-version: 1.0.0
+version: 1.1.0
 created: 2026-11-21
-last_updated: 2026-11-21
-status: PROPOSED
+last_updated: 2026-11-30
+status: ACCEPTED
 reversal_cost: MEDIUM
 owner: amit
 tags: [ ingest, webhook, razorpay, idempotency, inbox, kafka, public-surface, lab-validated ]
@@ -15,7 +15,8 @@ tags: [ ingest, webhook, razorpay, idempotency, inbox, kafka, public-surface, la
 
 ## Status
 
-`PROPOSED` — flips to `ACCEPTED` when implemented and verified on compose (P4). AWS exposure (ALB, TLS) is P5 and
+`ACCEPTED` (2026-11-30) — implemented and verified on compose (P4): ingest tests, runtime publish, and the synthetic
+E2E ingest section (`INGEST=1`). Lab-validated only; no production traffic. AWS exposure (ALB, TLS) is P5 and
 out of scope here. Related: ADR-11 (additive `PaymentEvent` evolution), ADR-22 (shutdown windows).
 
 ## Context
@@ -49,6 +50,13 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
    `ingest.poller.settle-delay` (2s) are not published, which narrows the window in which out-of-order commits can
    invert order. Per-account order is best effort, not guaranteed. A failed send stops the batch, and a cycle stops
    at `ingest.poller.cycle-budget` (10s). Publishing is at-least-once; detection dedups on `eventId`.
+9. Poller mechanics. Publishing runs on the platform thread `rpe-ingest-publisher` (`SmartLifecycle`; ADR-01, ADR-22)
+   under a PostgreSQL advisory transaction lock, so one instance publishes at a time. The Kafka record key is
+   `accountId`, and a Flyway V2 CHECK requires a non-empty `account_id` on PENDING and PUBLISHED rows. A row is marked
+   PUBLISHED after the broker ack, guarded on status PENDING with a one-row check. A failed send commits only already
+   acknowledged rows and stops the batch; an interrupt (including Kafka `InterruptException`) rolls the cycle back.
+   Producer: `acks=all`, idempotence on, bounded `max.block.ms` (3s), `request.timeout.ms` (2s),
+   `delivery.timeout.ms` (4s).
 
 ## Alternatives Considered
 
@@ -65,21 +73,23 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
 - Geo-rule results on ingested traffic use simulated geography; any claim must say "synthetic geo".
 - Late deliveries beyond the bound are recorded but never reach detection.
 - Missed webhooks are not reconciled in the MVP (no order/payment fetch).
-- Detection time for an event is its receipt time, not its publish time; out-of-order publication would skip geo
-  checks (non-positive delta), so per-account publish order is a requirement, not an optimization.
+- Detection time for an event is its receipt time, not its publish time. Out-of-order publication would skip geo
+  checks (non-positive delta), so per-account order matters; the design only approximates it (decision 8, best
+  effort), and a residual inversion window remains.
 
 ## Residual Risks
 
-- Whether custom `notes` set at order creation reach the payment entity is not verified.
 - Verified against Razorpay's docs samples: `amount` is in the smallest currency sub-unit, and `payment.captured`
   carries `payment.entity.{id,amount,currency,notes}` plus a top-level event `created_at`. Not verified: whether
   `notes` set on the order propagate to the payment entity in live test-mode webhooks.
-- The message key convention for `payment.events` is not confirmed; match detection's.
-- Broker behavior with explicit old record timestamps (topic timestamp type, timestamp-difference bounds) is not
-  verified on the compose broker.
-- Broker behavior with explicit old record timestamps: verified on the compose Redpanda with default topic config
-  (a record stamped 10 minutes in the past kept that timestamp on read-back, 2026-11-22). Not verified: much older
+- The Kafka record key is `accountId`; that this matches the key detection expects was not re-checked.
+- Broker behavior with explicit old record timestamps: verified on the compose Redpanda with default topic config (a
+  record stamped 10 minutes in the past kept that timestamp on read-back, 2026-11-22). Not verified: much older
   stamps, topic-level overrides on `payment.events`, other brokers.
+- Rollback with the thread interrupt flag set was not tested against real PostgreSQL.
+- The webhook controller's inbox insert runs JDBC on Tomcat virtual threads (ADR-01 gap); decision deferred to
+  hardening.
+- No body-size cap or rate limit, and the actuator is not on a separate management port (ADR-19). Needed before P5.
 
 ## Reversal Cost
 
@@ -91,6 +101,7 @@ MEDIUM. A new service, an inbox table and an exposed surface; detection is untou
 
 ## Changelog
 
-| Version | Date       | Author | Description         |
-|---------|------------|--------|---------------------|
-| 1.0.0   | 2026-11-21 | @amit  | Initial — PROPOSED. |
+| Version | Date       | Author | Description                                                                                                         |
+|---------|------------|--------|---------------------------------------------------------------------------------------------------------------------|
+| 1.0.0   | 2026-11-21 | @amit  | Initial — PROPOSED.                                                                                                 |
+| 1.1.0   | 2026-11-30 | @amit  | ACCEPTED. Verified on compose; poller mechanics (item 9), V2 CHECK, best-effort wording, residual risks reconciled. |
