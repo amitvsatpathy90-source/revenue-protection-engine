@@ -27,8 +27,10 @@ public final class WebhookIngestService {
     private final PaymentEventMapper mapper;
     private final InboxRepository inbox;
 
-    public WebhookIngestService(WebhookSignatureVerifier verifier, RazorpayWebhookParser parser,
-                                PaymentEventMapper mapper, InboxRepository inbox) {
+    public WebhookIngestService(WebhookSignatureVerifier verifier,
+                                RazorpayWebhookParser parser,
+                                PaymentEventMapper mapper,
+                                InboxRepository inbox) {
         this.verifier = verifier;
         this.parser = parser;
         this.mapper = mapper;
@@ -48,14 +50,20 @@ public final class WebhookIngestService {
         if (eventId == null || eventId.isBlank()) {
             return IngestResult.BAD_REQUEST;    // without the delivery id duplicates cannot be detected
         }
-        InboxRecord record = toRecord(parser.parse(rawBody), eventId, receivedAt);
-        return inbox.insert(record) ? IngestResult.ACCEPTED : IngestResult.DUPLICATE;
+        InboxRecord inboxRecord = toRecord(parser.parse(rawBody), eventId, receivedAt);
+        return inbox.insert(inboxRecord) ? IngestResult.ACCEPTED : IngestResult.DUPLICATE;
     }
 
     private InboxRecord toRecord(ParsedWebhook parsed, String eventId, Instant receivedAt) {
         return switch (parsed) {
-            case ParsedWebhook.Ignored i ->
-                    new InboxRecord(eventId, i.eventType(), null, null, InboxStatus.IGNORED, null, null, receivedAt);
+            case ParsedWebhook.Ignored i -> new InboxRecord(eventId,
+                    i.eventType(),
+                    null,
+                    null,
+                    InboxStatus.IGNORED,
+                    null,
+                    null,
+                    receivedAt);
             case ParsedWebhook.Malformed m -> new InboxRecord(eventId,
                     UNKNOWN_EVENT,
                     null,
@@ -69,16 +77,36 @@ public final class WebhookIngestService {
         };
     }
 
-    private static InboxRecord fromOutcome(String eventId, CapturedPayment p,
-                                           MappingOutcome outcome, Instant receivedAt) {
+    private static InboxRecord fromOutcome(String eventId,
+                                           CapturedPayment p,
+                                           MappingOutcome outcome,
+                                           Instant receivedAt) {
         String type = "payment.captured";
         return switch (outcome) {
-            case MappingOutcome.Forward f -> new InboxRecord(eventId, type, f.event().eventId(), f.event().accountId(),
-                    InboxStatus.PENDING, null, OutboundEventJson.toJson(f.event()), receivedAt);
-            case MappingOutcome.Rejected r -> new InboxRecord(eventId, type, p.paymentId(), p.accountId(),
-                    InboxStatus.REJECTED, r.reason(), null, receivedAt);
-            case MappingOutcome.Stale s -> new InboxRecord(eventId, type, p.paymentId(), p.accountId(),
-                    InboxStatus.STALE, "stale-event age=" + s.age().toSeconds() + "s", null, receivedAt);
+            case MappingOutcome.Forward f -> new InboxRecord(eventId,
+                    type,
+                    f.event().eventId(),
+                    f.event().accountId(),
+                    InboxStatus.PENDING,
+                    null,
+                    OutboundEventJson.toJson(f.event()),
+                    receivedAt);
+            case MappingOutcome.Rejected r -> new InboxRecord(eventId,
+                    type,
+                    p.paymentId(),
+                    p.accountId(),
+                    InboxStatus.REJECTED,
+                    r.reason(),
+                    null,
+                    receivedAt);
+            case MappingOutcome.Stale s -> new InboxRecord(eventId,
+                    type,
+                    p.paymentId(),
+                    p.accountId(),
+                    InboxStatus.STALE,
+                    "stale-event age=" + s.age().toSeconds() + "s",
+                    null,
+                    receivedAt);
         };
     }
 }

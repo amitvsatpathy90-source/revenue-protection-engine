@@ -1,7 +1,5 @@
 package io.rpe.ingest.mapping;
 
-import io.rpe.ingest.mapping.CapturedPayment;
-
 /**
  * Outcome of parsing one webhook body: a captured payment, an event we do not forward, or unusable input.
  */

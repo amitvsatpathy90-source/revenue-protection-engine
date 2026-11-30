@@ -28,11 +28,11 @@ public final class WebhookBodies {
      * @param notes raw JSON for the notes value, e.g. {@link #NOTES_ACCOUNT} or {@link #NOTES_EMPTY_ARRAY}
      */
     public static String payment(String event, String status, String notes) {
-        return "{\"entity\":\"event\",\"account_id\":\"acc_BFQ7uQEaa7j2z7\",\"event\":\"" + event
-                + "\",\"contains\":[\"payment\"],\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_DESlfW9H8K9uqM\","
-                + "\"entity\":\"payment\",\"amount\":29900,\"currency\":\"INR\",\"status\":\"" + status
-                + "\",\"order_id\":\"order_DESlLckIVRkHWj\",\"method\":\"card\",\"notes\":" + notes
-                + ",\"created_at\":1691735700}}},\"created_at\":1691735748}";
+        return "{\"entity\":\"event\",\"account_id\":\"acc_BFQ7uQEaa7j2z7\",\"event\":\"" + event +
+                "\",\"contains\":[\"payment\"],\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_DESlfW9H8K9uqM\"," +
+                "\"entity\":\"payment\",\"amount\":29900,\"currency\":\"INR\",\"status\":\"" + status +
+                "\",\"order_id\":\"order_DESlLckIVRkHWj\",\"method\":\"card\",\"notes\":" + notes +
+                ",\"created_at\":1691735700}}},\"created_at\":1691735748}";
     }
 
     public static String captured() {

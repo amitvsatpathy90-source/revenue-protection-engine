@@ -5,3 +5,9 @@
 logging:
   level:
     io.rpe.relay: DEBUG
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false

@@ -1,6 +1,5 @@
 package io.rpe.ingest.mapping;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -65,6 +64,7 @@ public final class RazorpayWebhookParser {
     /**
      * True for an integral JSON number that fits a long (a fractional amount is not a valid minor-unit value).
      */
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean isLong(JsonNode n) {
         return n != null && n.isIntegralNumber() && n.canConvertToLong();
     }
