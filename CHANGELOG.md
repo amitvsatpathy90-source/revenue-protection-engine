@@ -3,6 +3,21 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.22 — 2026-11-30
+
+`rpe-ingest-service` (ADR-33 ACCEPTED): signed Razorpay `payment.captured` webhooks to `payment.events`:
+
+- Postgres inbox with idempotent insert; `InboxPoller` (`SmartLifecycle`, platform thread `rpe-ingest-publisher`,
+  ADR-01/22) publishes PENDING rows under an advisory transaction lock, marks PUBLISHED after the broker ack.
+- Failure handling: a failed send commits only acknowledged rows; an interrupt rolls the cycle back; monotonic cycle
+  budget; `markPublished` guarded on status PENDING. Ordering is best effort, delivery is at-least-once.
+- Flyway V2: CHECK requiring a non-empty `account_id` on forwarded rows. `BoundaryHandler` + ArchUnit rule (ADR-21).
+- `synthetic-e2e/` section 7 (`INGEST=1`): new, duplicate, bad-signature and missing-account webhooks (assertions I1-I4).
+- Triage config pinned: `max-poll-records` 5 (1 under `ollama-local`), 60s shutdown phase under `ollama-local` (ADR-32).
+- Not done: body-size cap, rate limiting, actuator port separation, publish-failure metrics, trace propagation, TLS (P5).
+- **Tests:** ingest: <N> run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
+  2026-11-30.
+
 ## v1.21 — 2026-11-21
 
 Ollama dev chat provider and a tools-free verdict call (`rpe-triage-agent`):

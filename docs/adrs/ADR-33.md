@@ -89,7 +89,8 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
 - Rollback with the thread interrupt flag set was not tested against real PostgreSQL.
 - The webhook controller's inbox insert runs JDBC on Tomcat virtual threads (ADR-01 gap); decision deferred to
   hardening.
-- No body-size cap or rate limit, and the actuator is not on a separate management port (ADR-19). Needed before P5.
+- No body-size cap or rate limit. `health,info` are served unauthenticated on the public port 8084, and ADR-19's
+  same-port-plus-NetworkPolicy mitigation does not hold for a public port. Needed before P5.
 
 ## Reversal Cost
 
