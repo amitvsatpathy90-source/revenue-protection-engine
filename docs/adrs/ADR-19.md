@@ -2,9 +2,9 @@
 asset_id: adr-19-zero-trust-actuator-boundary
 asset_path: docs/adrs/ADR-19.md
 asset_type: adr
-version: 1.0.0
+version: 1.1.0
 created: 2026-06-28
-last_updated: 2026-06-28
+last_updated: 2026-12-01
 status: ACCEPTED
 reversal_cost: LOW
 owner: amit
@@ -141,6 +141,9 @@ requires that **reachability ≠ authorization** even for an internal Prometheus
 - **R4 — Kafka transport not authenticated here.** Broker SASL/mTLS + topic ACLs are the broker's concern (next ADR).
   Residual until broker auth is configured — this ADR secures the HTTP surface only.
 - **R5 — IdP single point of failure at boot** (fail-closed). Mitigation: HA IdP / cached JWKS.
+- **R6 — Ingest serves unauthenticated `health,info` on a separate management port (9084).** Mitigation: not on the
+  public webhook port, detail-free (UP/DOWN). Residual: as R1, and ingest has no OAuth and no Prometheus endpoint until
+  its metrics export is decided.
 
 ---
 
@@ -164,4 +167,5 @@ requires that **reachability ≠ authorization** even for an internal Prometheus
 
 | Version | Date       | Author | Description                                                                                                                                                                              |
 |---------|------------|--------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.1.0   | 2026-12-01 | @amit  | Amendment: records ingest's separate management port (9084) and its unauthenticated health/info (R6).                                                                                    |
 | 1.0.0   | 2026-06-28 | @amit  | Initial — ACCEPTED. Establishes zero-trust Actuator security via OAuth2 Resource Server (JWT), enforcing fail-closed boot, audience validation, and scope-restricted Prometheus scrapes. |
