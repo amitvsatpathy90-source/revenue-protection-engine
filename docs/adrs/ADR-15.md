@@ -1,12 +1,27 @@
+---
+adr_id: ADR-15
+adr_status: ACCEPTED
+adr_decided_on: 2026-06-12
+adr_reversal_cost: LOW
+adr_supersedes: null
+adr_superseded_by: null
+---
+
 # ADR-15 — AI Triage Agent: Spring AI, advisory-only, downstream of `payment.alerts`
 
-- **Status:** ACCEPTED
-- **Decided on:** 2026-06-12
-- **Owner:** amit
-- **Reversal cost:** LOW — delete the `rpe-triage-agent` module and the `payment.alerts.triaged` topic; core pipeline is
-  untouched by design.
-- **Related:** ADR-02 (R4j fallback philosophy), ADR-13 (UUIDv5 alert identity), ADR-14 (Detector split — keeps
-  detection deterministic, which this ADR depends on)
+## Status
+
+ACCEPTED
+
+## Owner
+
+amit
+
+## Related
+
+- ADR-02 (R4j fallback philosophy)
+- ADR-13 (UUIDv5 alert identity)
+- ADR-14 (Detector split — keeps detection deterministic, which this ADR depends on)
 
 ---
 
