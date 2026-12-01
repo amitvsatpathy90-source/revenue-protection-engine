@@ -2,9 +2,9 @@
 asset_id: adr-22-graceful-shutdown
 asset_path: docs/adrs/ADR-22.md
 asset_type: adr
-version: 1.0.0
+version: 1.1.0
 created: 2026-06-29
-last_updated: 2026-06-29
+last_updated: 2026-11-30
 status: ACCEPTED
 reversal_cost: MEDIUM
 owner: amit
@@ -22,7 +22,7 @@ Related: ADR-01 (runtime surface split — each service drains the thread model 
 loss; uncommitted offsets redeliver), ADR-05/06 (relay loop + transactional
 producer), ADR-09 (partition-scoped lane drain on rebalance — the per-rebalance analogue of this
 per-process drain), ADR-12 (50ms outbox loss window), ADR-13 (deterministic alert_id makes replay
-safe), ADR-17 (independent deployability), ADR-19 (readiness probe surface),
+safe), ADR-17 (independent deployability), ADR-19 (readiness probe surface), ADR-33 (ingest publisher drain),
 `ADR-22.md`, `ADR-01.md`.
 
 ## Context
@@ -62,7 +62,7 @@ containers stop at `AbstractMessageListenerContainer.DEFAULT_PHASE = 2147483547`
 STOP ORDER (high phase → low phase, stopped first → last)
   Integer.MAX_VALUE            web server graceful drain               (framework)
   2147483547  (KAFKA)          Kafka consumer containers stop  ← ingestion ceases
-  KAFKA − 10  (DRAIN)          lane drain (detection) / relay-loop join (relay)
+  KAFKA − 10  (DRAIN)          lane drain (detection) / relay-loop join (relay) / inbox publisher join (ingest)
   KAFKA − 20  (FLUSH)          outbox final flush (detection)
   …bean destruction            JDBC/lane pools shutdown; producer factory close
 ```
@@ -80,6 +80,9 @@ and fixes the flush-before-drain race by construction (FLUSH stops strictly afte
 - *Relay:* `OutboxRelay` becomes a `SmartLifecycle` with a **two-phase stop** (10s total): join
   briefly so an in-flight batch finishes and the loop exits at its `running` guard, then interrupt an
   idle poll-park and join the remainder — the producer factory is never closed mid-transaction.
+- *Ingest:* `InboxPoller` is a `SmartLifecycle` at DRAIN with a bounded two-step stop (10s total: 2s batch grace, then
+  interrupt and join the remainder). The web server drains first, so accepted webhooks are already in the inbox; an
+  interrupted cycle rolls back and its rows are re-published on the next start (at-least-once, ADR-33).
 - *Alert / Triage:* already synchronous listeners (the Kafka container's `stop()` awaits the
   in-flight `consume()`/`process()`); they need only a sized grace window. Triage's window is set
   above the 12s LLM TimeLimiter so an in-flight triage completes.
@@ -90,9 +93,9 @@ flips readiness to `REFUSING_TRAFFIC` on `ContextClosedEvent` (the earliest shut
 gives the endpoints controller time to act ahead of the SIGTERM-driven drain. Liveness stays UP.
 
 **4. Config + k8s.** `server.shutdown: graceful` + `spring.lifecycle.timeout-per-shutdown-phase`
-(per-phase upper guard; component deadlines are smaller) on all four. k8s
-`terminationGracePeriodSeconds` (detection 60s, others 45s) sized above `preStop` + the realistic
-drain total.
+(per-phase upper guard; component deadlines are smaller) on all four (ingest: graceful, 25s phase; no k8s
+manifest yet). k8s `terminationGracePeriodSeconds` (detection 60s, others 45s) sized above `preStop` + the
+realistic drain total.
 
 **5. Observability (production-grade).** `rpe.shutdown.initiated`,
 `rpe.shutdown.drain.duration{component}` (timer), `rpe.shutdown.tasks.drained{component}`, and
@@ -143,6 +146,9 @@ with k8s `terminationGracePeriodSeconds`.
   falls back to the pre-existing safety net (uncommitted offsets + dedup + deterministic alert_id +
   `processed_alerts ON CONFLICT`). Graceful shutdown narrows the loss window; it does not replace the
   durability design.
+- **R6 — Ingest has no readiness flip or shutdown metrics.** `rpe-ingest-service` has no `ShutdownLifecycleListener`
+  and no `rpe.shutdown.*` metrics yet, so a drain there is neither flipped out of the endpoints early nor observable.
+  Tracked for the ingest hardening slice.
 
 ## Reversal Cost
 
@@ -162,4 +168,5 @@ stay. No data-format or topic/contract change, so no cross-service coordination 
 
 | Version | Date       | Author | Description                                                                                                                                                                          |
 |---------|------------|--------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.1.0   | 2026-11-30 | @amit  | Amendment: records the ingest publisher's phase and bounded stop (ADR-33) and its missing readiness flip and metrics.                                                                |
 | 1.0.0   | 2026-06-29 | @amit  | Initial — ACCEPTED. Establishes coordinated graceful shutdown via `SmartLifecycle` phase ordering, bounded per-service drains, readiness-flip, and Kubernetes termination alignment. |

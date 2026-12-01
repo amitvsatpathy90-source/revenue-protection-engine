@@ -1,12 +1,24 @@
+---
+asset_id: adr-15-ai-triage-agent-spring-ai-advisory-only
+asset_path: docs/adrs/ADR-15.md
+asset_type: adr
+version: 1.3.0
+created: 2026-06-12
+last_updated: 2026-11-21
+status: ACCEPTED
+reversal_cost: LOW
+tags: [ triage, spring-ai, llm, advisory-only, resilience4j, rpe-triage-agent ]
+---
+
 # ADR-15 — AI Triage Agent: Spring AI, advisory-only, downstream of `payment.alerts`
 
-- **Status:** ACCEPTED
-- **Decided on:** 2026-06-12
-- **Owner:** amit
-- **Reversal cost:** LOW — delete the `rpe-triage-agent` module and the `payment.alerts.triaged` topic; core pipeline is
-  untouched by design.
-- **Related:** ADR-02 (R4j fallback philosophy), ADR-13 (UUIDv5 alert identity), ADR-14 (Detector split — keeps
-  detection deterministic, which this ADR depends on)
+## Status
+
+`ACCEPTED`
+
+Supersedes: nothing. Partially superseded by: ADR-31 (§3.10, dev-only Ollama chat provider).
+Related: ADR-02 (R4j fallback philosophy), ADR-13 (UUIDv5 alert identity), ADR-14 (Detector split — keeps
+detection deterministic, which this ADR depends on).
 
 ---
 
@@ -206,9 +218,9 @@ is disposable), no core-pipeline change, no external contract.
 
 ## Changelog
 
-| Date       | Version | Author | Change                                                                                                                                                                                                                                                                                                                                                                                                    |
-|------------|---------|--------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 2026-11-21 | 1.3.0   | amit   | Additive pointer: §3.10 partially superseded by ADR-31 (dev-only Ollama chat provider). No change to the advisory-only decision.                                                                                                                                                                                                                                                                          |
-| 2026-11-14 | 1.2.0   | amit   | Additive observability amendment: `triage_verdict_signal_total{signal}` added to §5.3 locked signals; §6.2 detection note updated. No decision change.                                                                                                                                                                                                                                                    |
-| 2026-07-04 | 1.1.0   | amit   | Doc-drift audit correction: flipped Status PROPOSED → ACCEPTED. Implementation completed and has been treated as settled fact by ADR-17 (§Stage 0), ADR-18, ADR-23, ADR-24, Architecture Spec, README.md, and `ADR-15.md` since 2026-06-17 — the status field was the only place still saying otherwise. Removed the dangling `arch-decisions-log.md` cross-reference (file does not exist in this repo). |
-| 2026-06-12 | 1.0.0   | amit   | Initial draft — status PROPOSED                                                                                                                                                                                                                                                                                                                                                                           |
+| Version | Date       | Author | Description                                                                                                                                                                                                                                                                                                                                                                                               |
+|---------|------------|--------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.3.0   | 2026-11-21 | @amit  | Additive pointer: §3.10 partially superseded by ADR-31 (dev-only Ollama chat provider). No change to the advisory-only decision.                                                                                                                                                                                                                                                                          |
+| 1.2.0   | 2026-11-14 | @amit  | Additive observability amendment: `triage_verdict_signal_total{signal}` added to §5.3 locked signals; §6.2 detection note updated. No decision change.                                                                                                                                                                                                                                                    |
+| 1.1.0   | 2026-07-04 | @amit  | Doc-drift audit correction: flipped Status PROPOSED → ACCEPTED. Implementation completed and has been treated as settled fact by ADR-17 (§Stage 0), ADR-18, ADR-23, ADR-24, Architecture Spec, README.md, and `ADR-15.md` since 2026-06-17 — the status field was the only place still saying otherwise. Removed the dangling `arch-decisions-log.md` cross-reference (file does not exist in this repo). |
+| 1.0.0   | 2026-06-12 | @amit  | Initial draft — status PROPOSED                                                                                                                                                                                                                                                                                                                                                                           |

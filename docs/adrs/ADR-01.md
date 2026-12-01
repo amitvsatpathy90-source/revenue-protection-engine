@@ -35,6 +35,10 @@ lane model provides. Rejected.
 - `@Transactional` is only safe on explicit platform-thread-pool paths (`jdbcScheduler`).
 - Dev-only flags (BlockHound, pinning trace, Reactor debug agent) carry genuine production overhead — they are the cost
   of operating a hybrid model.
+- `rpe-ingest-service` (ADR-33) follows the JDBC rule for its publisher (platform thread `rpe-ingest-publisher`). Its
+  webhook controller runs a blocking JDBC insert on Tomcat virtual threads
+  (`spring.threads.virtual.enabled=true`), a deviation from the isolated-platform-pool rule. Open; to be decided in the
+  ingest hardening slice.
 
 ## Failure Modes
 
@@ -48,4 +52,5 @@ lane model provides. Rejected.
 
 | Version | Date       | Author | Description                                                                                                                                                |
 |---------|------------|--------|------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.1.0   | 2026-11-30 | @amit  | Consequences: records the ingest publisher's platform thread and the open controller-JDBC deviation (ADR-33).                                              |
 | 1.0.0   | 2026-05-20 | @amit  | Initial — ACCEPTED. Establishes the dual-runtime architecture separating WebFlux (HTTP) and virtual-thread MVC (pipeline) with reactive Lettuce for Redis. |

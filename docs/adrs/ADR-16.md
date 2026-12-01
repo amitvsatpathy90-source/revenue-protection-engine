@@ -1,17 +1,24 @@
 ---
-adr_id: ADR-16
-adr_status: ACCEPTED
-adr_decided_on: 2026-06-13
-adr_reversal_cost: HIGH
-adr_supersedes: null
-adr_superseded_by: null
+asset_id: adr-16-spring-boot-4-1-platform-baseline
+asset_path: docs/adrs/ADR-16.md
+asset_type: adr
+version: 1.0.2
+created: 2026-06-13
+last_updated: 2026-07-04
+status: ACCEPTED
+reversal_cost: HIGH
+tags: [ spring-boot, platform-baseline, migration ]
 ---
 
 # ADR-16 — Migrate RPE to Spring Boot 4.1.x Platform Baseline
 
 ## Status
 
-ACCEPTED
+`ACCEPTED`
+
+Supersedes: nothing.
+
+---
 
 ## Context
 
@@ -148,7 +155,7 @@ No data migration required — all changes are behavioural and library-level.
 
 ## Implementation Notes
 
-**Migration sequence (owner: amit) — COMPLETED 2026-06-14:**
+**Migration sequence — COMPLETED 2026-06-14:**
 
 - [x] Bump `spring-boot-starter-parent` to `3.5.x` — run `mvn verify` — fix all `@Deprecated` callsites
 - [x] Grep for `catch.*IOException` adjacent to Jackson call sites; document all hits before fixing
@@ -206,8 +213,8 @@ No data migration required — all changes are behavioural and library-level.
 
 ## Changelog
 
-| Date       | Version | Edit       | Author | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-|------------|---------|------------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 2026-07-04 | 1.0.2   | update     | amit   | Verified changelog history and audit alignment for the Spring Boot 4.1.x platform baseline migration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 2026-07-04 | 1.0.1   | correction | amit   | Doc-drift audit: the JSpecify migration checklist item was marked `[x]` complete but has zero evidence anywhere in the repo (no `org.jspecify`, no `@NullMarked`/`@NullUnmarked`, no `package-info.java`, and no old `org.springframework.lang` annotations either) — reopened as unstarted. Also corrected the Jackson catch-block item's wording ("Spring Kafka 2.x compat layer" → the actual reason: Spring Kafka 4.x's `JsonDeserializer`/`JsonSerializer` require Jackson 2 internally, so `spring-boot-jackson2` is a permanent dependency, not transitional). No change to migration status (still ACCEPTED/complete for the parts that were actually done: Boot 4.1.x, Spring Kafka 4.0, probes, autoconfigure split). |
-| 2026-06-13 | 1.0.0   | —          | amit   | Initial — status ACCEPTED; EOL forcing function; no viable alternative to migration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Version | Date       | Author | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+|---------|------------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.0.2   | 2026-07-04 | @amit  | Update: Verified changelog history and audit alignment for the Spring Boot 4.1.x platform baseline migration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 1.0.1   | 2026-07-04 | @amit  | Correction: Doc-drift audit: the JSpecify migration checklist item was marked `[x]` complete but has zero evidence anywhere in the repo (no `org.jspecify`, no `@NullMarked`/`@NullUnmarked`, no `package-info.java`, and no old `org.springframework.lang` annotations either) — reopened as unstarted. Also corrected the Jackson catch-block item's wording ("Spring Kafka 2.x compat layer" → the actual reason: Spring Kafka 4.x's `JsonDeserializer`/`JsonSerializer` require Jackson 2 internally, so `spring-boot-jackson2` is a permanent dependency, not transitional). No change to migration status (still ACCEPTED/complete for the parts that were actually done: Boot 4.1.x, Spring Kafka 4.0, probes, autoconfigure split). |
+| 1.0.0   | 2026-06-13 | @amit  | Initial — status ACCEPTED; EOL forcing function; no viable alternative to migration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |

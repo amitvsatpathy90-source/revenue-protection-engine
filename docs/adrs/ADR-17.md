@@ -1,23 +1,23 @@
 ---
-adr_id: ADR-17
-adr_status: ACCEPTED
-adr_decided_on: 2026-06-17
-adr_reversal_cost: MEDIUM
-adr_supersedes: null
-adr_superseded_by: null
+asset_id: adr-17-service-decomposition-correctness-safe-seams
+asset_path: docs/adrs/ADR-17.md
+asset_type: adr
+version: 1.1.0
+created: 2026-06-17
+last_updated: 2026-11-30
+status: ACCEPTED
+reversal_cost: MEDIUM
+tags: [ decomposition, microservices, kafka, data-ownership, service-boundaries ]
 ---
 
 # ADR-17 — Decompose RPE into independently deployable services along correctness-safe seams
 
 ## Status
 
-ACCEPTED
+`ACCEPTED`
 
-## Owner
-
-amit
-
-## Related
+Supersedes: nothing.
+Related:
 
 - ADR-01 (runtime surface split — survives intact, now per-service)
 - ADR-05 (`RelayTrigger` interface — the relay's designed extraction seam)
@@ -26,6 +26,7 @@ amit
 - ADR-13 (deterministic UUIDv5 `alert_id` — makes cross-service idempotency free)
 - ADR-15 (triage agent — the first service split; this ADR generalizes its pattern)
 - the AI triage ruleset §1.4 (shared contract = DTO schema, not code — the precedent we standardize)
+- ADR-33 (`rpe-ingest-service` — public ingest edge outside the four-service detection decomposition; same sibling-build and Kafka-only rules)
 
 ---
 
@@ -182,6 +183,11 @@ unchanged; it is simply applied four times.
   exactly-once delivery mechanism (ADR-02/05/06), or ADR-15's triage rules. This ADR is a **structural** decision; it
   moves code across deployables, it does not alter behavior.
 - **Exceptions via:** successor ADR only.
+- **Extended by:** ADR-33 (2026-11-30) adds a fifth module, `rpe-ingest-service`, the only public RPE surface, feeding
+  `payment.events`. It sits outside the four-service detection decomposition: the §3.5 sibling-build rules apply, it
+  owns schema `ingest` with Flyway history `flyway_schema_history_ingest` (§5.2), and it talks to the pipeline only
+  through Kafka (§3.2). "Four services" in this ADR means the detection pipeline. Not yet done for ingest: per-service
+  DB role and grants, Kafka principal and ACL, k8s manifest and NetworkPolicy.
 
 ---
 
@@ -284,7 +290,7 @@ unchanged; it is simply applied four times.
 
 ---
 
-## 7. Migration sequence (strangler-fig — owner: amit)
+## 7. Migration sequence (strangler-fig)
 
 Establishing the boundaries (this ADR + rules + Architecture Spec + `deploy/` topology) is **done now**.
 The physical code extraction follows the sequence below. It is **explicitly not big-banged**: each
@@ -420,6 +426,7 @@ non-trivial.
 
 ## Changelog
 
-| Date       | Version | Author | Change                                                                                                                       |
-|------------|---------|--------|------------------------------------------------------------------------------------------------------------------------------|
-| 2026-06-17 | 1.0.0   | amit   | Initial — ACCEPTED. Four-service decomposition along correctness-safe seams; ratifies the microservices decomposition rules. |
+| Version | Date       | Author | Description                                                                                                                           |
+|---------|------------|--------|---------------------------------------------------------------------------------------------------------------------------------------|
+| 1.1.0   | 2026-11-30 | @amit  | Amendment: `rpe-ingest-service` (ADR-33) recorded as a fifth module outside the four-service detection decomposition (§3.7, Related). |
+| 1.0.0   | 2026-06-17 | @amit  | Initial — ACCEPTED. Four-service decomposition along correctness-safe seams; ratifies the microservices decomposition rules.          |
