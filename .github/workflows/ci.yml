@@ -1,4 +1,4 @@
-# CI: per-service verify on every push/PR (matrix — the four services are independent siblings,
+# CI: per-service verify on every push/PR (matrix — the five services are independent siblings,
 # "build lifecycles are NOT reactor-aggregated", ADR-17 §3.5); image push to ECR only on main.
 #
 # AWS access is OIDC role assumption (no stored AWS keys — chaosforge-infra foundation/iam-oidc.tf).
@@ -56,9 +56,10 @@ jobs:
           bash scripts/check-migration-safety.sh \
             rpe-detection-service/src/main/resources/db/migration \
             rpe-alert-service/src/main/resources/db/migration \
-            rpe-triage-agent/src/main/resources/db/migration
+            rpe-triage-agent/src/main/resources/db/migration \
+            rpe-ingest-service/src/main/resources/db/migration
 
-  # Cross-POM pin alignment (CHANGELOG v1.15). The four POMs are standalone by design
+  # Cross-POM pin alignment (CHANGELOG v1.15). The five POMs are standalone by design
   # (ADR-17 §3.5 — no shared parent/BOM to hold pins), so this gate turns version alignment
   # from a convention into a build fact: any coordinate declared in ≥2 POMs must resolve to
   # one version, and all io.github.resilience4j artifacts must share one version repo-wide
@@ -75,7 +76,7 @@ jobs:
       # Service verifications are independent; retain results from all matrix entries on failure.
       fail-fast: false
       matrix:
-        service: [ rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent ]
+        service: [ rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent, rpe-ingest-service ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -109,6 +110,7 @@ jobs:
     strategy:
       matrix:
         include: # service dir -> ECR repo name (chaosforge-infra rpe/ecr.tf)
+          # rpe-ingest-service joins once it has a Dockerfile and an rpe/ingest ECR repo (P5).
           - dir: rpe-detection-service
             repo: rpe/detection
           - dir: rpe-relay-service
