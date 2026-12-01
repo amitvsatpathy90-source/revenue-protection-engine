@@ -2,6 +2,7 @@ package io.rpe.ingest.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.util.unit.DataSize;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -21,6 +22,7 @@ public record IngestProperties(
         Razorpay razorpay,
         @DefaultValue("15m") Duration maxEventAge,
         @DefaultValue("5m") Duration maxFutureSkew,
+        @DefaultValue("64KB") DataSize maxBodySize,
         @DefaultValue("INR") String currency,
         List<Home> homeLocations) {
 

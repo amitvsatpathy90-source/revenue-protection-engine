@@ -9,12 +9,15 @@ spring:
     timeout-per-shutdown-phase: 25s
   threads:
     virtual:
-      enabled: true
+      enabled: false          # JDBC on the request path stays off virtual threads (ADR-01)
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/rpe}
     username: ${DB_USER:ingest_role}
     # Secrets via environment ONLY: no default, startup fails fast without it
     password: ${DB_PASSWORD}
+    hikari:
+      connection-timeout: 2000   # pool exhaustion fails in 2s, inside the gateway's 5s ack window
+      validation-timeout: 1000   # must stay below connection-timeout
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -32,6 +35,8 @@ spring:
         delivery.timeout.ms: 4000   # below send-timeout: no delivery after we report failure
 
 management:
+  server:
+    port: ${INGEST_MANAGEMENT_PORT:9084}   # actuator is not served on the public webhook port (ADR-19)
   endpoints:
     web:
       exposure:
@@ -43,6 +48,7 @@ ingest:
     webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
   max-event-age: 15m
   max-future-skew: 5m
+  max-body-size: 64KB         # larger bodies are refused with 413 before verification
   currency: INR
   # Synthetic geography: each account maps to one of these, stable across restarts
   home-locations:
