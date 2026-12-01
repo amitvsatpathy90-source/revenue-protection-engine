@@ -3,6 +3,19 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.23 — 2026-12-01
+
+`rpe-ingest-service` edge hardening (ADR-33 item 10):
+
+- Webhook body capped at `ingest.max-body-size` (64KB): 413 before verification, bounded read covers chunked bodies.
+- Actuator moved to `management.server.port` (9084, `health,info`); `/actuator/**` is no longer served on 8084 (ADR-19).
+- Tomcat request threads are platform threads (`spring.threads.virtual.enabled=false`); the inbox insert stays off
+  virtual threads (ADR-01). Hikari `connection-timeout` 2s so pool exhaustion returns 5xx inside the gateway's 5s window.
+- Not done: rate limiting (ALB/WAF, P5), publish-failure and backlog metrics with an export path, trace propagation
+  (ADR-25), `ingest_role` and k8s/ACL wiring, TLS (P5).
+- **Tests:** ingest: <N> run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
+  2026-12-01.
+
 ## v1.22 — 2026-11-30
 
 `rpe-ingest-service` (ADR-33 ACCEPTED): signed Razorpay `payment.captured` webhooks to `payment.events`:
