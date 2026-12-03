@@ -40,7 +40,23 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized      # ADR-19: detail only to authenticated callers
+      show-components: when-authorized
+      probes:
+        enabled: true
+
+rpe:
+  security:
+    oauth2:
+      # Fail-closed: no defaults for issuer/jwk-set-uri (ADR-19)
+      issuer: ${RPE_OAUTH_ISSUER}
+      jwk-set-uri: ${RPE_OAUTH_JWKS_URI}
+      audience: ${RPE_OAUTH_AUDIENCE:rpe-actuator}
+      jwks-connect-timeout-ms: 2000
+      jwks-read-timeout-ms: 2000
 
 ingest:
   razorpay:
