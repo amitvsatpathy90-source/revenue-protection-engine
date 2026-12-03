@@ -3,6 +3,22 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.24 — 2026-12-03
+
+`rpe-ingest-service` management security and compose wiring (ADR-19, ADR-33):
+
+- Actuator on 9084 now exposes `prometheus`, guarded by the ADR-19 OAuth2 resource-server chain (`SCOPE_metrics:scrape`,
+  issuer and audience validated). Probes stay public; health detail is `when-authorized`.
+- Three path-scoped chains: webhook (`/webhooks/razorpay`, `permitAll`, HMAC is the auth), actuator, and a deny-all
+  fallback. ERROR dispatches are permitted so MVC's 404/405/413 are not masked as 403. Unknown paths return 403.
+- `rpe-ingest-service` added to `deploy/docker-compose.services.yml` (8084 published, 9084 not), with a Dockerfile and a
+  `rpe-ingest` Prometheus job.
+- Verified manually: management-port auth matrix on 9084, Prometheus target up, `assert_e2e.sh` T0 PASS=18 FAIL=0 with `INGEST=1`.
+- Not done: publish-failure and backlog metrics, trace propagation (ADR-25), `ingest_role`/k8s/ACL wiring, TLS (P5),
+  an automated test of the management-port boundary (Testcontainers IT).
+- **Tests:** ingest: 55 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
+  2026-12-03.
+
 ## v1.23 — 2026-12-01
 
 `rpe-ingest-service` edge hardening (ADR-33 item 10):
@@ -13,7 +29,7 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
   virtual threads (ADR-01). Hikari `connection-timeout` 2s so pool exhaustion returns 5xx inside the gateway's 5s window.
 - Not done: rate limiting (ALB/WAF, P5), publish-failure and backlog metrics with an export path, trace propagation
   (ADR-25), `ingest_role` and k8s/ACL wiring, TLS (P5).
-- **Tests:** ingest: <N> run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
+- **Tests:** ingest: 55 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-12-01.
 
 ## v1.22 — 2026-11-30
@@ -28,7 +44,7 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
 - `synthetic-e2e/` section 7 (`INGEST=1`): new, duplicate, bad-signature and missing-account webhooks (assertions I1-I4).
 - Triage config pinned: `max-poll-records` 5 (1 under `ollama-local`), 60s shutdown phase under `ollama-local` (ADR-32).
 - Not done: body-size cap, rate limiting, actuator port separation, publish-failure metrics, trace propagation, TLS (P5).
-- **Tests:** ingest: <N> run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
+- **Tests:** ingest: 49 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-11-30.
 
 ## v1.21 — 2026-11-21

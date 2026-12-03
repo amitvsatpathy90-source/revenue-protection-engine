@@ -169,8 +169,13 @@ Canonical container topology: `docker compose --env-file .env -f deploy/docker-c
 #    GRAFANA_PASSWORD / SPRING_AI_OPENAI_API_KEY are unset (security rule: secrets via environment only).
 cp .env.example .env
 
-# 2. Generate RSA keypairs and static JWKS for local Actuator auth (ADR-19)
+# 2. Generate RSA keypairs and static JWKS for local Actuator auth (ADR-19).
+#    Idempotent: existing keys are preserved.
 bash deploy/oauth/generate-jwks.sh
+
+#    Optional — force key rotation (invalidates tokens signed with the old key).
+#    Restart JWT-validating services and regenerate tokens after rotation.
+FORCE=1 bash deploy/oauth/generate-jwks.sh
 
 # 3. Mint a 30-day bearer token for Prometheus metrics scraping and update .env
 TOKEN=$(bash deploy/oauth/mint-jwt.sh --ttl 2592000)
