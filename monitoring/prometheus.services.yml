@@ -51,3 +51,12 @@ scrape_configs:
     authorization:
       type: Bearer
       credentials_file: /etc/prometheus/scrape_token
+
+  # Webhook ingest (ADR-33). Scraped on the management port (9084), not the public webhook port.
+  - job_name: rpe-ingest
+    static_configs:
+      - targets: ["rpe-ingest-service:9084"]
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/scrape_token

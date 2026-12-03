@@ -281,11 +281,43 @@ services:
       retries: 8
       start_period: 30s
 
+  # ════════════════════════ Service 5: ingest (ADR-33) ════════════════════════
+  # Razorpay webhook -> ingest.inbox -> payment.events. Owns: inbox rows. Webhook on 8084 (HMAC
+  # is the auth); management (actuator) on 9084, reachable only on the compose network and
+  # deliberately NOT published (ADR-19). Runs with Kafka absent (inbox rows accrue as PENDING).
+  rpe-ingest-service:
+    build: ../rpe-ingest-service
+    mem_limit: 256m
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      # Pins unqualified SQL onto the `ingest` schema Flyway migrates into (same reasoning as detection)
+      DB_URL: jdbc:postgresql://postgres:5432/rpe?currentSchema=ingest
+      DB_USER: rpe
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Blank fails startup; must match INGEST_SECRET in synthetic-e2e/run_e2e.sh
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:?set RAZORPAY_WEBHOOK_SECRET in .env}
+      INGEST_MANAGEMENT_PORT: "9084"
+      RPE_OAUTH_ISSUER: ${RPE_OAUTH_ISSUER:?set RPE_OAUTH_ISSUER in .env (ADR-19 fail-closed)}
+      RPE_OAUTH_JWKS_URI: ${RPE_OAUTH_JWKS_URI:?set RPE_OAUTH_JWKS_URI in .env (ADR-19 fail-closed)}
+      RPE_OAUTH_AUDIENCE: ${RPE_OAUTH_AUDIENCE:-rpe-actuator}
+    ports:
+      - "8084:8084"
+    depends_on:
+      redpanda:    { condition: service_healthy }
+      postgres:    { condition: service_healthy }
+    healthcheck:
+      # Readiness probe is permitAll on the management chain; run on the management port
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9084/actuator/health/readiness | grep -q UP || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+
   # ════════════════════════ Observability ════════════════════════
   prometheus:
     image: prom/prometheus:v2.52.0
     mem_limit: 256m
-    # prometheus.services.yml's four scrape jobs each read a bearer token from
+    # prometheus.services.yml's scrape jobs each read a bearer token from
     # /etc/prometheus/scrape_token (ADR-19) — nothing previously created that file, so every scrape
     # failed to load its credentials and all four service targets sat DOWN. entrypoint materializes
     # it from RPE_PROM_SCRAPE_TOKEN before starting Prometheus, same source the app services already

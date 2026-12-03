@@ -16,6 +16,7 @@ deployable services — the topology the ADR-17 §7 strangler extraction converg
 | `rpe-relay-service`     | 8082 | `outbox` → `payment.alerts`, Kafka-transactional, exactly-once realized at consumers via dedup | `outbox` **status** only              | `../rpe-relay-service` ✅ exists (Stage 1)     |
 | `rpe-alert-service`     | 8083 | `payment.alerts` → `processed_alerts`, idempotent                                              | `processed_alerts`                    | `../rpe-alert-service` ✅ exists (Stage 2)     |
 | `rpe-triage-agent`      | 8081 | Advisory LLM enrichment + RAG grounding → `payment.alerts.triaged`                             | `triaged_alerts`, `triage_rag_corpus` | `../rpe-triage-agent` ✅ exists                |
+| `rpe-ingest-service`    | 8084 | Razorpay webhook (HMAC) → `inbox` → `payment.events`; actuator on 9084 (not published)         | `inbox` rows                          | `../rpe-ingest-service`                        |
 
 All four services are extracted sibling modules (ADR-17 §7 Stages 1–5 complete: extraction,
 contract/ArchUnit guards, and this compose as the canonical topology). The repo root carries
