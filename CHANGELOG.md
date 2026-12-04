@@ -3,6 +3,14 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.25 — 2026-12-03
+
+Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-17 §7 extraction stage):
+
+- `deploy/README.md`: "All four services" changed to "All five services".
+- `deploy/docker-compose.services.yml`: Prometheus comment now says "all five service targets".
+- Code unchanged by this doc pass.
+
 ## v1.24 — 2026-12-03
 
 `rpe-ingest-service` management security and compose wiring (ADR-19, ADR-33):

@@ -319,7 +319,7 @@ services:
     mem_limit: 256m
     # prometheus.services.yml's scrape jobs each read a bearer token from
     # /etc/prometheus/scrape_token (ADR-19) — nothing previously created that file, so every scrape
-    # failed to load its credentials and all four service targets sat DOWN. entrypoint materializes
+    # failed to load its credentials and all five service targets sat DOWN. entrypoint materializes
     # it from RPE_PROM_SCRAPE_TOKEN before starting Prometheus, same source the app services already
     # require via RPE_OAUTH_*. Value must be a JWT bearing scope metrics:scrape, or scrapes 401
     # instead of failing to load credentials — an auth failure either way, now for the right reason.

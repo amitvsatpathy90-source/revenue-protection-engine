@@ -18,7 +18,7 @@ deployable services — the topology the ADR-17 §7 strangler extraction converg
 | `rpe-triage-agent`      | 8081 | Advisory LLM enrichment + RAG grounding → `payment.alerts.triaged`                             | `triaged_alerts`, `triage_rag_corpus` | `../rpe-triage-agent` ✅ exists                |
 | `rpe-ingest-service`    | 8084 | Razorpay webhook (HMAC) → `inbox` → `payment.events`; actuator on 9084 (not published)         | `inbox` rows                          | `../rpe-ingest-service`                        |
 
-All four services are extracted sibling modules (ADR-17 §7 Stages 1–5 complete: extraction,
+All five services are extracted sibling modules (ADR-17 §7 Stages 1–5 complete: extraction,
 contract/ArchUnit guards, and this compose as the canonical topology). The repo root carries
 no pom — each builds via `mvn -f <svc>/pom.xml verify` and ships its own `Dockerfile`.
 PostgreSQL is now built from `deploy/postgres/Dockerfile` (pgvector + `jit=off`) rather than
