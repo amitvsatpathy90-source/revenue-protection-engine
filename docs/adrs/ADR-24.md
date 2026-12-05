@@ -174,5 +174,5 @@ fallback). No data-format, schema, or topic change; the `ratelimit:` keys expire
 
 | Version | Date       | Author | Description                                                                                                                                                                             |
 |---------|------------|--------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1.1.0   | 2026-07-02 | @amit  | R2 resolved — bucket clock moved from caller `System.currentTimeMillis()` to server-authoritative `redis.call('TIME')`; removes inter-replica skew from the shared bucket (arch audit). |
 | 1.0.0   | 2026-06-29 | @amit  | Initial — ACCEPTED. Establishes a global atomic Lua token bucket in Redis with circuit-breaker fallback to local Guava limiters on outage.                                              |
+| 1.1.0   | 2026-07-02 | @amit  | R2 resolved — bucket clock moved from caller `System.currentTimeMillis()` to server-authoritative `redis.call('TIME')`; removes inter-replica skew from the shared bucket (arch audit). |

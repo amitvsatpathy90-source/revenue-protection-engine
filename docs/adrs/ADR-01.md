@@ -52,6 +52,6 @@ lane model provides. Rejected.
 
 | Version | Date       | Author | Description                                                                                                                                                |
 |---------|------------|--------|------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1.2.0   | 2026-12-01 | @amit  | Consequences: ingest's controller-JDBC deviation closed by platform request threads (ADR-33).                                                              |
-| 1.1.0   | 2026-11-30 | @amit  | Consequences: records the ingest publisher's platform thread and the open controller-JDBC deviation (ADR-33).                                              |
 | 1.0.0   | 2026-05-20 | @amit  | Initial — ACCEPTED. Establishes the dual-runtime architecture separating WebFlux (HTTP) and virtual-thread MVC (pipeline) with reactive Lettuce for Redis. |
+| 1.1.0   | 2026-11-30 | @amit  | Consequences: records the ingest publisher's platform thread and the open controller-JDBC deviation (ADR-33).                                              |
+| 1.2.0   | 2026-12-01 | @amit  | Consequences: ingest's controller-JDBC deviation closed by platform request threads (ADR-33).                                                              |

@@ -168,5 +168,5 @@ stay. No data-format or topic/contract change, so no cross-service coordination 
 
 | Version | Date       | Author | Description                                                                                                                                                                          |
 |---------|------------|--------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1.1.0   | 2026-11-30 | @amit  | Amendment: records the ingest publisher's phase and bounded stop (ADR-33) and its missing readiness flip and metrics.                                                                |
 | 1.0.0   | 2026-06-29 | @amit  | Initial — ACCEPTED. Establishes coordinated graceful shutdown via `SmartLifecycle` phase ordering, bounded per-service drains, readiness-flip, and Kubernetes termination alignment. |
+| 1.1.0   | 2026-11-30 | @amit  | Amendment: records the ingest publisher's phase and bounded stop (ADR-33) and its missing readiness flip and metrics.                                                                |

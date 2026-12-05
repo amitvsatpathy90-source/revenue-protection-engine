@@ -26,7 +26,8 @@ Related:
 - ADR-13 (deterministic UUIDv5 `alert_id` — makes cross-service idempotency free)
 - ADR-15 (triage agent — the first service split; this ADR generalizes its pattern)
 - the AI triage ruleset §1.4 (shared contract = DTO schema, not code — the precedent we standardize)
-- ADR-33 (`rpe-ingest-service` — public ingest edge outside the four-service detection decomposition; same sibling-build and Kafka-only rules)
+- ADR-33 (`rpe-ingest-service` — public ingest edge outside the four-service detection decomposition; same
+  sibling-build and Kafka-only rules)
 
 ---
 
@@ -314,8 +315,8 @@ topology must be re-homed as ownership moves.
   `scenario6_relayExactlyOnce` re-homed as the relay's own seed-outbox→exactly-once test; core
   scenarios 1 & 7 re-scoped to assert at the outbox boundary. **Verified:** core `mvn verify`
   52/52 green with the relay absent; relay `mvn verify` 3/3 green; triage untouched (20/20).
-- [x] **Stage 2 — Extract `rpe-alert-service`.** Moved `AlertConsumer` (→ `com.example.rpe.alert.*`)
-  + the `alert*` Kafka factory beans + the DLT producer/recoverer (→ `AlertKafkaConfig`) +
+- [x] **Stage 2 — Extract `rpe-alert-service`.** Moved `AlertConsumer` (→ `com.example.rpe.alert.*`),
+  the `alert*` Kafka factory beans, the DLT producer/recoverer (→ `AlertKafkaConfig`), and
   `jdbcScheduler` (→ `AlertSchedulerConfig`); alert-service declares its own `AlertMessage`
   schema copy and owns `processed_alerts` (core V2 migration → alert-service V1, with a separate
   `flyway_schema_history_alert` history table, mirroring triage). Core's `payment.alerts`
@@ -428,5 +429,5 @@ non-trivial.
 
 | Version | Date       | Author | Description                                                                                                                           |
 |---------|------------|--------|---------------------------------------------------------------------------------------------------------------------------------------|
-| 1.1.0   | 2026-11-30 | @amit  | Amendment: `rpe-ingest-service` (ADR-33) recorded as a fifth module outside the four-service detection decomposition (§3.7, Related). |
 | 1.0.0   | 2026-06-17 | @amit  | Initial — ACCEPTED. Four-service decomposition along correctness-safe seams; ratifies the microservices decomposition rules.          |
+| 1.1.0   | 2026-11-30 | @amit  | Amendment: `rpe-ingest-service` (ADR-33) recorded as a fifth module outside the four-service detection decomposition (§3.7, Related). |
