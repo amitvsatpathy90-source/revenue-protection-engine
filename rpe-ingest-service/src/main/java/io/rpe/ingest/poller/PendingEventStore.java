@@ -17,6 +17,18 @@ public interface PendingEventStore {
     boolean inPublisherTransaction(Consumer<Batch> work);
 
     /**
+     * Read-only backlog snapshot taken outside the publisher lock, so every instance can report it.
+     */
+    PendingStats pendingStats();
+
+    /**
+     * @param count            number of PENDING rows
+     * @param oldestReceivedAt {@code received_at} of the oldest PENDING row; null when none are pending
+     */
+    record PendingStats(long count, Instant oldestReceivedAt) {
+    }
+
+    /**
      * Operations valid only inside {@link #inPublisherTransaction}.
      */
     interface Batch {

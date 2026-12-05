@@ -1,5 +1,9 @@
 package io.rpe.ingest.poller;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.rpe.ingest.observability.TraceContextReader;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.errors.InterruptException;
 import org.slf4j.Logger;
@@ -27,6 +31,13 @@ import java.util.concurrent.TimeoutException;
  *
  * <p>Runs as a {@link SmartLifecycle} on a dedicated platform thread: JDBC must not run on a virtual thread
  * (ADR-01), and the loop stops before the Kafka producer is destroyed (ADR-22).
+ *
+ * <p>Metrics: send failures, failed cycles and committed rows are counters. The backlog gauges read a cache
+ * that the loop thread refreshes at most every {@code stats-interval}, so a scrape never touches the database
+ * and a failed refresh keeps the last value (the oldest-age gauge keeps growing).
+ *
+ * <p>Each send runs under the trace context stored on its inbox row (ADR-25), so the webhook, the inbox wait
+ * and the {@code payment.events} produce span form one trace.
  */
 @Component
 public class InboxPoller implements SmartLifecycle {
@@ -50,8 +61,20 @@ public class InboxPoller implements SmartLifecycle {
     private final int batchSize;
     private final Duration cycleBudget;
 
+    private final Duration statsInterval;
+    private final TraceContextReader traceReader;
+    private final Counter publishedRows;
+    private final Counter timeoutFailures;
+    private final Counter kafkaFailures;
+    private final Counter cycleFailures;
+
     private volatile boolean running;
     private volatile Thread loopThread;
+
+    private volatile long pendingCount;
+    private volatile Instant oldestPending;   // null when nothing is pending
+    private long lastStatsNanos;              // loop thread only
+    private boolean statsPrimed;              // loop thread only
 
     public InboxPoller(PendingEventStore store,
                        EventPublisher publisher,
@@ -60,7 +83,10 @@ public class InboxPoller implements SmartLifecycle {
                        @Value("${ingest.poller.interval:500ms}") Duration interval,
                        @Value("${ingest.poller.settle-delay:2s}") Duration settleDelay,
                        @Value("${ingest.poller.batch-size:50}") int batchSize,
-                       @Value("${ingest.poller.cycle-budget:10s}") Duration cycleBudget) {
+                       @Value("${ingest.poller.cycle-budget:10s}") Duration cycleBudget,
+                       @Value("${ingest.poller.stats-interval:10s}") Duration statsInterval,
+                       MeterRegistry registry,
+                       TraceContextReader traceReader) {
         this.store = store;
         this.publisher = publisher;
         this.clock = clock;
@@ -69,6 +95,16 @@ public class InboxPoller implements SmartLifecycle {
         this.settleDelay = settleDelay;
         this.batchSize = batchSize;
         this.cycleBudget = cycleBudget;
+        this.statsInterval = statsInterval;
+        this.traceReader = traceReader;
+        // Pre-registered so rate() works before the first event
+        this.publishedRows = registry.counter("rpe.ingest.inbox.published");
+        this.timeoutFailures = registry.counter("rpe.ingest.publish.failures", "reason", "timeout");
+        this.kafkaFailures = registry.counter("rpe.ingest.publish.failures", "reason", "kafka");
+        this.cycleFailures = registry.counter("rpe.ingest.poller.cycle.failures");
+        Gauge.builder("rpe.ingest.inbox.pending", this, p -> p.pendingCount).register(registry);
+        Gauge.builder("rpe.ingest.inbox.pending.oldest.age", this, InboxPoller::oldestPendingAgeSeconds)
+                .baseUnit("seconds").register(registry);
     }
 
     @Override
@@ -131,8 +167,9 @@ public class InboxPoller implements SmartLifecycle {
                     log.info("published {} inbox row(s)", published);
                 }
             } catch (RuntimeException e) {
-                log.warn("inbox publish cycle failed: {}", e.toString());   // rolled back; rows stay PENDING
+                recordCycleFailure(e);   // rolled back; rows stay PENDING
             }
+            refreshStatsIfDue();
             try {
                 Thread.sleep(interval.toMillis());   // also exits promptly when interrupted mid-cycle
             } catch (InterruptedException e) {
@@ -143,33 +180,99 @@ public class InboxPoller implements SmartLifecycle {
     }
 
     /**
+     * Logs a failed cycle and counts it unless the poller is stopping (stop() interrupts the in-flight cycle).
+     */
+    void recordCycleFailure(RuntimeException e) {
+        log.warn("inbox publish cycle failed", e);
+        if (running) {
+            cycleFailures.increment();
+        }
+    }
+
+    /**
+     * Refreshes the backlog cache at most once per stats interval; a failed query keeps the previous values.
+     */
+    void refreshStatsIfDue() {
+        long now = ticker.nanos();
+        if (statsPrimed && now - lastStatsNanos < statsInterval.toNanos()) {
+            return;
+        }
+        statsPrimed = true;
+        lastStatsNanos = now;   // set before the query so a failing database is not hammered every tick
+        try {
+            PendingEventStore.PendingStats stats = store.pendingStats();
+            pendingCount = stats.count();
+            oldestPending = stats.oldestReceivedAt();
+        } catch (RuntimeException e) {
+            log.warn("inbox backlog stats refresh failed", e);
+        }
+    }
+
+    /**
+     * @return age of the oldest PENDING row in seconds as of the last refresh; 0 when nothing is pending
+     */
+    private double oldestPendingAgeSeconds() {
+        Instant oldest = oldestPending;
+        return oldest == null ? 0 : Math.max(0, Duration.between(oldest, clock.instant()).toMillis() / 1000.0);
+    }
+
+    /**
+     * Publishes one batch under the publisher lock.
+     *
      * @return number of rows published and marked in this cycle (0 if another instance holds the lock)
      * @throws IllegalStateException if interrupted mid-send; the transaction rolls back
      */
     public int runOnce() {
         int[] published = {0};
-        store.inPublisherTransaction(batch -> {
-            long startNanos = ticker.nanos();   // monotonic: wall-clock jumps cannot stretch the budget
-            Instant cutoff = clock.instant().minus(settleDelay);
-            for (PendingEvent e : batch.next(cutoff, batchSize)) {
-                if (ticker.nanos() - startNanos >= cycleBudget.toNanos()) {
-                    log.warn("inbox publish cycle budget exhausted; remaining rows wait for next cycle");
-                    return;   // commit rows already acknowledged
-                }
-                try {
-                    publisher.publish(e.accountId(), e.payloadJson(), e.receivedAt());
-                } catch (InterruptedException | InterruptException ie) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("interrupted while sending inbox row " + e.id(), ie);   // rollback
-                } catch (ExecutionException | TimeoutException | KafkaException
-                         | org.springframework.kafka.KafkaException ex) {
-                    log.warn("publish failed for inbox row {}: {}", e.id(), ex.toString());
-                    return;   // commit only rows already acknowledged; nothing after the failed row is sent
-                }
-                batch.markPublished(e.id(), clock.instant());
-                published[0]++;
-            }
-        });
+        boolean committed = store.inPublisherTransaction(batch -> published[0] = publishBatch(batch));
+        if (committed) {
+            publishedRows.increment(published[0]);   // counted after commit: a rollback publishes nothing
+        }
         return published[0];
+    }
+
+    /**
+     * Sends settled rows oldest first; stops at budget exhaustion or the first failed send.
+     *
+     * @return rows acknowledged and marked published in this batch
+     */
+    private int publishBatch(PendingEventStore.Batch batch) {
+        long startNanos = ticker.nanos();   // monotonic: wall-clock jumps cannot stretch the budget
+        Instant cutoff = clock.instant().minus(settleDelay);
+        int count = 0;
+        for (PendingEvent e : batch.next(cutoff, batchSize)) {
+            boolean overBudget = ticker.nanos() - startNanos >= cycleBudget.toNanos();
+            if (overBudget) {
+                log.warn("inbox publish cycle budget exhausted; remaining rows wait for next cycle");
+            }
+            if (overBudget || !publishRow(e)) {
+                break;   // budget hit or send failed; commit rows already acknowledged
+            }
+            batch.markPublished(e.id(), clock.instant());
+            count++;
+        }
+        return count;
+    }
+
+    /**
+     * Sends one row under its stored trace context (ADR-25).
+     *
+     * @return true if acknowledged; false on a send failure (counted and logged)
+     * @throws IllegalStateException if interrupted mid-send; the transaction rolls back
+     */
+    private boolean publishRow(PendingEvent e) {
+        try (TraceContextReader.Scope ignored =
+                     traceReader.restore(e.traceparent(), e.tracestate(), "rpe.inbox.publish")) {
+            publisher.publish(e.accountId(), e.payloadJson(), e.receivedAt());
+            return true;
+        } catch (InterruptedException | InterruptException ie) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while sending inbox row " + e.id(), ie);   // rollback
+        } catch (ExecutionException | TimeoutException | KafkaException
+                 | org.springframework.kafka.KafkaException ex) {
+            log.warn("publish failed for inbox row {}: {}", e.id(), ex.toString());
+            (ex instanceof TimeoutException ? timeoutFailures : kafkaFailures).increment();
+            return false;
+        }
     }
 }

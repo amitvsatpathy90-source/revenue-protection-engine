@@ -22,7 +22,7 @@ public class JdbcPendingEventStore implements PendingEventStore {
     private static final long PUBLISHER_LOCK_KEY = 7_331_001L;
 
     private static final String SCAN = """
-            SELECT id, account_id, payload::text AS payload, received_at
+            SELECT id, account_id, payload::text AS payload, received_at, traceparent, tracestate
             FROM ingest.inbox
             WHERE status = 'PENDING' AND received_at <= ?
             ORDER BY received_at, id
@@ -34,12 +34,29 @@ public class JdbcPendingEventStore implements PendingEventStore {
             WHERE id = ? AND status = 'PENDING'
             """;
 
+    /**
+     * min() is an O(1) probe of the partial index; count() is O(backlog), hence the poller's throttle.
+     */
+    private static final String STATS = """
+            SELECT count(*) AS pending, min(received_at) AS oldest
+            FROM ingest.inbox
+            WHERE status = 'PENDING'
+            """;
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
 
     public JdbcPendingEventStore(JdbcTemplate jdbc, TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.tx = tx;
+    }
+
+    @Override
+    public PendingStats pendingStats() {
+        return jdbc.queryForObject(STATS, (rs, n) -> {
+            Timestamp oldest = rs.getTimestamp("oldest");
+            return new PendingStats(rs.getLong("pending"), oldest == null ? null : oldest.toInstant());
+        });
     }
 
     @Override
@@ -57,7 +74,9 @@ public class JdbcPendingEventStore implements PendingEventStore {
                             (rs, n) -> new PendingEvent(rs.getLong("id"),
                                     rs.getString("account_id"),
                                     rs.getString("payload"),
-                                    rs.getTimestamp("received_at").toInstant()),
+                                    rs.getTimestamp("received_at").toInstant(),
+                                    rs.getString("traceparent"),
+                                    rs.getString("tracestate")),
                             Timestamp.from(cutoff),
                             limit);
                 }

@@ -41,6 +41,20 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  # Distributed tracing (ADR-25). W3C must match detection's wire format. Fail-open: an unreachable
+  # endpoint drops spans only. OTLP metrics export off: Prometheus is the metrics path.
+  tracing:
+    enabled: true
+    sampling:
+      probability: ${RPE_TRACING_SAMPLE_PROBABILITY:1.0}
+    propagation:
+      type: W3C
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+    metrics:
+      export:
+        enabled: false
   endpoint:
     health:
       show-details: when-authorized      # ADR-19: detail only to authenticated callers
@@ -84,3 +98,4 @@ ingest:
     batch-size: 50
     send-timeout: 5s
     cycle-budget: 10s
+    stats-interval: 10s     # backlog gauge refresh; count() is O(backlog)
