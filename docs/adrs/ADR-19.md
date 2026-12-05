@@ -2,9 +2,9 @@
 asset_id: adr-19-zero-trust-actuator-boundary
 asset_path: docs/adrs/ADR-19.md
 asset_type: adr
-version: 1.1.0
+version: 1.2.0
 created: 2026-06-28
-last_updated: 2026-12-01
+last_updated: 2026-12-05
 status: ACCEPTED
 reversal_cost: LOW
 owner: amit
@@ -141,9 +141,9 @@ requires that **reachability ≠ authorization** even for an internal Prometheus
 - **R4 — Kafka transport not authenticated here.** Broker SASL/mTLS + topic ACLs are the broker's concern (next ADR).
   Residual until broker auth is configured — this ADR secures the HTTP surface only.
 - **R5 — IdP single point of failure at boot** (fail-closed). Mitigation: HA IdP / cached JWKS.
-- **R6 — Ingest serves unauthenticated `health,info` on a separate management port (9084).** Mitigation: not on the
-  public webhook port, detail-free (UP/DOWN). Residual: as R1, and ingest has no OAuth and no Prometheus endpoint until
-  its metrics export is decided.
+- **R6 — Ingest management port (9084).** Served on a separate port, OAuth2-guarded like the other services: probes
+  public, health detail `when-authorized`, `prometheus` needs `SCOPE_metrics:scrape`; unknown paths denied. Not
+  published by compose. Residual: as R1–R3 (lab static token, no mTLS); no TLS until the ALB.
 
 ---
 
@@ -167,5 +167,6 @@ requires that **reachability ≠ authorization** even for an internal Prometheus
 
 | Version | Date       | Author | Description                                                                                                                                                                              |
 |---------|------------|--------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1.1.0   | 2026-12-01 | @amit  | Amendment: records ingest's separate management port (9084) and its unauthenticated health/info (R6).                                                                                    |
 | 1.0.0   | 2026-06-28 | @amit  | Initial — ACCEPTED. Establishes zero-trust Actuator security via OAuth2 Resource Server (JWT), enforcing fail-closed boot, audience validation, and scope-restricted Prometheus scrapes. |
+| 1.1.0   | 2026-12-01 | @amit  | Amendment: records ingest's separate management port (9084) and its unauthenticated health/info (R6).                                                                                    |
+| 1.2.0   | 2026-12-05 | @amit  | R6 updated: ingest actuator now OAuth2 resource-server guarded and exposes `prometheus` (was unauthenticated `health,info`).                                                             |

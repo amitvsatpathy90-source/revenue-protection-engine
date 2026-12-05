@@ -2,9 +2,9 @@
 asset_id: adr-33-rpe-ingest-service
 asset_path: docs/adrs/ADR-33.md
 asset_type: adr
-version: 1.2.0
+version: 1.3.0
 created: 2026-11-21
-last_updated: 2026-12-01
+last_updated: 2026-12-05
 status: ACCEPTED
 reversal_cost: MEDIUM
 owner: amit
@@ -60,8 +60,13 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
 10. Edge hardening (2026-12-01). Tomcat request threads are platform threads (`spring.threads.virtual.enabled=false`),
     so the inbox insert stays off virtual threads (ADR-01). A body above `ingest.max-body-size` (64KB) is refused with
     413 before verification. Hikari `connection-timeout` is 2s, so pool exhaustion returns 5xx inside the gateway's 5s
-    acknowledgement window. The actuator (`health,info`) is served on `management.server.port` (9084), not on the
-    public webhook port (ADR-19).
+    acknowledgement window. The actuator (`health,info,prometheus`; OAuth2-guarded per ADR-19) is served on
+    `management.server.port` (9084), not on the public webhook port (ADR-19).
+11. Observability (2026-12-05). Counters: `rpe.ingest.inbox.published` (counted after commit),
+    `rpe.ingest.publish.failures{reason=kafka|timeout}`, `rpe.ingest.poller.cycle.failures`. Gauges
+    `rpe.ingest.inbox.pending` and `rpe.ingest.inbox.pending.oldest.age` read a cache the poller refreshes at most
+    every `ingest.poller.stats-interval` (10s), so a scrape never queries the database; a failed refresh keeps the
+    last value. The webhook's trace context is stored per row and restored around each send (ADR-25, 3a).
 
 ## Alternatives Considered
 
@@ -92,10 +97,10 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
   record stamped 10 minutes in the past kept that timestamp on read-back, 2026-11-22). Not verified: much older
   stamps, topic-level overrides on `payment.events`, other brokers.
 - Rollback with the thread interrupt flag set was not tested against real PostgreSQL.
-- No rate limit in the service; it belongs at the ALB/WAF. `health,info` are served unauthenticated on the
-  separate management port 9084 (ADR-19). No TLS until the ALB.
-- No body-size cap or rate limit. `health,info` are served unauthenticated on the public port 8084, and ADR-19's
-  same-port-plus-NetworkPolicy mitigation does not hold for a public port. Needed before P5.
+- No rate limit in the service; it belongs at the ALB/WAF. The actuator on 9084 is OAuth2-guarded (ADR-19 R6). No TLS
+  until the ALB.
+- The backlog `count(*)` is O (backlog); the 10s refresh bounds the cost. Flyway V3, the advisory lock and rollback
+  on interrupt are not yet tested against real PostgreSQL (Testcontainers IT pending).
 
 ## Reversal Cost
 
@@ -112,3 +117,4 @@ MEDIUM. A new service, an inbox table and an exposed surface; detection is untou
 | 1.0.0   | 2026-11-21 | @amit  | Initial — PROPOSED.                                                                                                    |
 | 1.1.0   | 2026-11-30 | @amit  | ACCEPTED. Verified on compose; poller mechanics (item 9), V2 CHECK, best-effort wording, residual risks reconciled.    |
 | 1.2.0   | 2026-12-01 | @amit  | Edge hardening: body cap, management port, platform request threads, Hikari timeout (item 10); residual risks updated. |
+| 1.3.0   | 2026-12-05 | @amit  | Metrics and trace propagation (item 11); actuator described as OAuth2-guarded; stale residual risks removed.           |

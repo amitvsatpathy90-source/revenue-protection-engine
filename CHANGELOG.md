@@ -3,6 +3,22 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.26 — 2026-12-05
+
+`rpe-ingest-service` metrics and trace propagation (ADR-25, ADR-33 item 11, ADR-19 R6):
+
+- Counters for published rows, publish failures by reason (`kafka`, `timeout`) and failed cycles; backlog gauges
+  (pending count, oldest age) refreshed from a cache every 10s.
+- Trace context stored on `ingest.inbox` (Flyway V3: `traceparent`, `tracestate`), restored by the poller around each
+  send; the observation-enabled `KafkaTemplate` injects it into `payment.events`. Missing context starts a fresh trace.
+- `InboxPoller.runOnce` split into `publishBatch`/`publishRow`; cycle failures now log the stack trace.
+- Docs: ADR-19 R6 and ADR-33 residual risks corrected; ADR-25 gains the inbox stitch; `postman/rpe-ingest.json`,
+  root README Smoke Test and a rewritten `postman/README.md` token guide.
+- Not done: `ingest_role`/k8s/ACL wiring, Testcontainers IT (management-port boundary, advisory lock, rollback on
+  interrupt), TLS (P5), runtime trace stitching check (needs an OTLP backend).
+- **Tests:** ingest: 73 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
+  2026-12-05.
+
 ## v1.25 — 2026-12-03
 
 Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-17 §7 extraction stage):

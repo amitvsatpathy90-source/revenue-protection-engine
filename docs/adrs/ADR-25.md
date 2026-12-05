@@ -2,9 +2,9 @@
 asset_id: adr-25-distributed-tracing
 asset_path: docs/adrs/ADR-25.md
 asset_type: adr
-version: 1.0.0
+version: 1.1.0
 created: 2026-06-30
-last_updated: 2026-06-30
+last_updated: 2026-12-05
 status: ACCEPTED
 reversal_cost: LOW
 owner: amit
@@ -34,13 +34,12 @@ only `micrometer-registry-prometheus` (metrics) + `context-propagation` (MDC acr
 
 The agent-only approach has a fatal blind spot **for this architecture**. RPE's defining seam is the **transactional
 outbox**: detection commits the Kafka offset and writes an `outbox` row, and a *separately deployed* relay later reads
-that row and produces to `payment.alerts`. To the OTel Java
-agent, detection's `INSERT INTO outbox` and the relay's `SELECT … FROM outbox` are two **unrelated
-JDBC operations** — it has no notion that the row *continues* a trace. So the agent produces a trace
-that **dies at the outbox** and an unrelated new trace from the relay onward — broken exactly at the
-async exactly-once hop that distributed tracing exists to illuminate (how long an alert sat in the
-outbox; which originating event produced which `payment.alerts` record; the full
-event → detect → relay → action / triage → LLM path).
+that row and produces to `payment.alerts`. To the OTel Java agent, detection's `INSERT INTO outbox` and the
+relay's `SELECT … FROM outbox` are two **unrelated JDBC operations** — it has no notion that the row *continues* a
+trace. So the agent produces a trace that **dies at the outbox** and an unrelated new trace from the relay onward —
+broken exactly at the async exactly-once hop that distributed tracing exists to illuminate (how long an alert sat
+in the outbox; which originating event produced which `payment.alerts` record; the full event → detect → relay →
+action / triage → LLM path).
 
 Two further problems with agent-only: it exists **only in k8s** (not compose, not `mvn verify`, not
 on-host dev), so traces can't be asserted in CI; and bytecode-injection magic is the antithesis of
@@ -83,14 +82,25 @@ explicitly:
   produce span as a **continuous child** and injects the header downstream. One trace, end to end,
   and the outbox latency is a visible gap **inside** that trace.
 
+**3a. The inbox stitch (ingest).** `rpe-ingest-service` bridges the same kind of durable-queue hop in the other
+direction: webhook → Postgres inbox → poller → `payment.events`.
+
+- The request thread captures the W3C `traceparent`/`tracestate` of the active webhook span (`TraceContextWriter`) and
+  stores them in two nullable `ingest.inbox` columns (Flyway V3, additive).
+- The poller restores the stored context as the parent (`TraceContextReader`) around each send, so the
+  observation-enabled `KafkaTemplate` emits the `payment.events` produce span in the webhook's trace and injects
+  `traceparent` on the record. The inbox wait is a visible gap inside the trace.
+- The poller runs on its own platform thread, so the context must be persisted; it cannot be carried in memory.
+- A missing or malformed context starts a fresh trace (fail-open). No `account_id`, payload or `event_id` in spans.
+
 **4. The triage LLM span is free.** Spring AI 2.0's OpenAI model is observation-aware; with a
 `Tracer` on the classpath it emits the `gen_ai` client span under the triage consume span — no change
 to `TriageLlmClient` (its R4j decorator chain and `triage.llm.latency` metric are untouched).
 
 **5. PII discipline (the security discipline, unchanged).** Span names are operation names (`rpe.outbox.relay`,
-`payment.alerts send`); no `account_id`, no payload, no coordinates as span attributes. Correlation
-rides the masked `event_id`/`account_id` in logs + the deterministic `alert_id` (ADR-13). The
-collector's `attributes/pii-suppress` processor stays as belt-and-suspenders.
+`payment.alerts send`); no `account_id`, no payload, no coordinates as span
+attributes. Correlation rides the masked `event_id`/`account_id` in logs + the deterministic
+`alert_id` (ADR-13). The collector's `attributes/pii-suppress` processor stays as belt-and-suspenders.
 
 ## Alternatives Considered
 
@@ -106,12 +116,12 @@ collector's `attributes/pii-suppress` processor stays as belt-and-suspenders.
 ## Consequences
 
 **Positive:** one continuous trace across the system's hardest seam — `payment.events`
-consume → detect → **outbox (latency visible)** → relay produce → `payment.alerts` → alert actioning *and* triage → LLM.
-Uniform across compose / `mvn verify` / dev / k8s; the stitch is **asserted in
-CI** (detection: the alert row carries a well-formed W3C `traceparent`; relay: the produced
-`payment.alerts` record carries a `traceparent` header in the **same** trace). No new failure mode
-on the hot path (fail-open). Reuses the Stage-6 collector → Tempo → Grafana pipeline unchanged.
-Incidentally fixed a latent bug: the relay's `RelayListenerHealthIndicator` lived in
+consume → detect → **outbox (latency visible)** → relay produce → `payment.alerts` → alert
+actioning *and* triage → LLM. Uniform across compose / `mvn verify` / dev / k8s; the stitch is **asserted in CI**
+(detection: the alert row carries a well-formed W3C `traceparent`; relay: the
+produced `payment.alerts` record carries a `traceparent` header in the **same** trace). No new
+failure mode on the hot path (fail-open). Reuses the Stage-6 collector → Tempo → Grafana pipeline
+unchanged. Incidentally fixed a latent bug: the relay's `RelayListenerHealthIndicator` lived in
 `com.example.rpe.observability`, a sibling of the relay's default scan root, so it was never
 registered — broadening the scan to `com.example.rpe` (matching detection) registered it.
 
@@ -137,6 +147,9 @@ that surface is covered by Spring observation + the manual outbox span.
   enforced by review + the collector's `attributes/pii-suppress`. New manual spans must keep this bar (`ADR-25.md`).
 - **R5 — Exporter back-pressure.** A wedged collector fills the batch span processor queue; OTel
   drops spans (logged), it does not block. Acceptable — observability degrades, the pipeline does not.
+- **R6 — Ingest rows without a context.** Rows written before V3, or when no span is active on the request thread,
+  carry NULL and publish under a fresh trace. Only the stitch's unit-level behaviour is tested; the runtime
+  assertion (webhook → inbox → `payment.events` → detection) needs an OTLP backend and is a k8s-only check.
 
 ## Reversal Cost
 
@@ -166,3 +179,4 @@ outbox seam stays broken). No topic, payload, or alert-contract change.
 | Version | Date       | Author | Description                                                                                                                                                                     |
 |---------|------------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1.0.0   | 2026-06-30 | @amit  | Initial — ACCEPTED. Replaces agent-only tracing with app-level Micrometer Observation, stitching W3C trace context across the transactional outbox via additive schema columns. |
+| 1.1.0   | 2026-12-05 | @amit  | Adds the ingest inbox stitch (decision 3a, R6): trace context persisted in `ingest.inbox` (V3), restored by the poller.                                                         |
