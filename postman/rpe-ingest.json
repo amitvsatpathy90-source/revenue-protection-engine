@@ -1,0 +1,800 @@
+{
+  "info": {
+    "name": "RPE Ingest (webhook + management)",
+    "description": "rpe-ingest-service smoke checks (ADR-19, ADR-33). Import with postman/README.md instructions.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Webhook (public, port 8084)",
+      "description": "HMAC is the authentication. Port 8084 serves only the webhook; every other path is denied (403). Run 'new event' before 'duplicate event'.",
+      "item": [
+        {
+          "name": "POST new event -> 200",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign the exact bytes sent: hex HMAC-SHA256 of the raw body, keyed by the webhook secret",
+                  "const secret = pm.collectionVariables.get('INGEST_WEBHOOK_SECRET');",
+                  "const sign = (body) => CryptoJS.HmacSHA256(body, secret).toString(CryptoJS.enc.Hex);",
+                  "const now = Date.now();",
+                  "const body = JSON.stringify({event: 'payment.captured', created_at: Math.floor(now / 1000),",
+                  "  payload: {payment: {entity: {id: 'pay_pm_' + now, amount: 50000, currency: 'INR', notes: {accountId: 'acct-postman-01'}}}}});",
+                  "const eventId = 'evt_pm_' + now;",
+                  "pm.collectionVariables.set('lastEventId', eventId);   // reused by the duplicate request",
+                  "pm.collectionVariables.set('lastBody', body);",
+                  "pm.request.body.update({mode: 'raw', raw: body});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Event-Id', value: eventId});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Signature', value: sign(body)});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Signed payment.captured. Stored as PENDING, then published to payment.events by the poller (~2s settle delay)."
+          }
+        },
+        {
+          "name": "POST duplicate event -> 200",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign the exact bytes sent: hex HMAC-SHA256 of the raw body, keyed by the webhook secret",
+                  "const secret = pm.collectionVariables.get('INGEST_WEBHOOK_SECRET');",
+                  "const sign = (body) => CryptoJS.HmacSHA256(body, secret).toString(CryptoJS.enc.Hex);",
+                  "// Run after 'new event': identical bytes and event id, so the inbox keeps one row",
+                  "const body = pm.collectionVariables.get('lastBody');",
+                  "pm.request.body.update({mode: 'raw', raw: body});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Event-Id', value: pm.collectionVariables.get('lastEventId')});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Signature', value: sign(body)});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Redelivery is acknowledged without a second row (ON CONFLICT DO NOTHING)."
+          }
+        },
+        {
+          "name": "POST bad signature -> 401",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "const body = JSON.stringify({event: 'payment.captured', created_at: Math.floor(now / 1000),",
+                  "  payload: {payment: {entity: {id: 'pay_pm_' + now, amount: 50000, currency: 'INR', notes: {accountId: 'acct-postman-01'}}}}});",
+                  "pm.request.body.update({mode: 'raw', raw: body});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Event-Id', value: 'evt_pm_badsig_' + now});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Signature', value: 'deadbeef'});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Malformed or wrong digest. Nothing is stored."
+          }
+        },
+        {
+          "name": "POST unsigned (no signature header) -> 401",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "const body = JSON.stringify({event: 'payment.captured', created_at: Math.floor(now / 1000),",
+                  "  payload: {payment: {entity: {id: 'pay_pm_' + now, amount: 50000, currency: 'INR', notes: {accountId: 'acct-postman-01'}}}}});",
+                  "pm.request.body.update({mode: 'raw', raw: body});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Event-Id', value: 'evt_pm_unsigned_' + now});",
+                  "pm.request.headers.remove('X-Razorpay-Signature');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Missing signature header is rejected by the HMAC check, not by the filter chain."
+          }
+        },
+        {
+          "name": "POST missing accountId -> 200 (REJECTED row)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign the exact bytes sent: hex HMAC-SHA256 of the raw body, keyed by the webhook secret",
+                  "const secret = pm.collectionVariables.get('INGEST_WEBHOOK_SECRET');",
+                  "const sign = (body) => CryptoJS.HmacSHA256(body, secret).toString(CryptoJS.enc.Hex);",
+                  "const now = Date.now();",
+                  "const body = JSON.stringify({event: 'payment.captured', created_at: Math.floor(now / 1000),",
+                  "  payload: {payment: {entity: {id: 'pay_pm_' + now, amount: 50000, currency: 'INR', notes: {}}}}});",
+                  "pm.request.body.update({mode: 'raw', raw: body});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Event-Id', value: 'evt_pm_noacct_' + now});",
+                  "pm.request.headers.upsert({key: 'X-Razorpay-Signature', value: sign(body)});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Acknowledged so the gateway stops retrying; stored as REJECTED (missing-account-id) and never published."
+          }
+        },
+        {
+          "name": "POST empty body -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": ""
+            },
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Empty body is refused before signature verification."
+          }
+        },
+        {
+          "name": "POST oversized body (70000 B) -> 413",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.request.body.update({mode: 'raw', raw: 'a'.repeat(70000)});   // cap is 64KB (ingest.max-body-size)"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 413', () => pm.response.to.have.status(413));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Refused from the declared Content-Length before any read or verification."
+          }
+        },
+        {
+          "name": "GET webhook (wrong method) -> 405",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 405', () => pm.response.to.have.status(405));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_URL}}/webhooks/razorpay",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "webhooks",
+                "razorpay"
+              ]
+            },
+            "description": "Path is permitted, so MVC answers 405 (ERROR dispatch is not masked as 403)."
+          }
+        },
+        {
+          "name": "GET unknown path -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_URL}}/nothing",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "nothing"
+              ]
+            },
+            "description": "Deny-all fallback chain: unmatched paths are rejected before MVC."
+          }
+        },
+        {
+          "name": "GET /actuator/prometheus on the webhook port -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_URL}}/actuator/prometheus",
+              "host": [
+                "{{INGEST_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "The actuator is not served here; the actuator chain demands a token anyway."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Management (port 9084, not published by compose)",
+      "description": "ADR-19. deploy/docker-compose.services.yml deliberately does not publish 9084, so these only work when the port is reachable (k8s port-forward, or a temporary 'ports' mapping). For compose use the docker compose exec checks in the root README 'Smoke Test' section.",
+      "item": [
+        {
+          "name": "GET /actuator/health/liveness -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/health/liveness",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Public probe."
+          }
+        },
+        {
+          "name": "GET /actuator/health/readiness -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/health/readiness",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Public probe."
+          }
+        },
+        {
+          "name": "GET /actuator/health (no token) -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/health",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Detail needs a token."
+          }
+        },
+        {
+          "name": "GET /actuator/health (token) -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{RPE_SCRAPE_JWT}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/health",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Component detail (when-authorized)."
+          }
+        },
+        {
+          "name": "GET /actuator/env (no token) -> 401 or 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401 or 404', () => pm.expect([401, 404]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/env",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "env"
+              ]
+            },
+            "description": "env is not exposed."
+          }
+        },
+        {
+          "name": "GET /actuator/prometheus (no token) -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/prometheus",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Fail-closed."
+          }
+        },
+        {
+          "name": "GET /actuator/prometheus (token) -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('exposes ingest backlog gauge', () => pm.expect(pm.response.text()).to.include('rpe_ingest_inbox_pending'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{RPE_SCRAPE_JWT}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/prometheus",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Needs scope metrics:scrape and aud rpe-actuator."
+          }
+        },
+        {
+          "name": "GET /actuator/prometheus (wrong audience) -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('RPE_WRONG_AUD_JWT')) {",
+                  "  pm.test.skip('RPE_WRONG_AUD_JWT not set');",
+                  "} else {",
+                  "  pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{RPE_WRONG_AUD_JWT}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/prometheus",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Mint with: deploy/oauth/mint-jwt.sh --aud other-service"
+          }
+        },
+        {
+          "name": "GET /actuator/prometheus (missing scope) -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('RPE_NO_SCOPE_JWT')) {",
+                  "  pm.test.skip('RPE_NO_SCOPE_JWT not set');",
+                  "} else {",
+                  "  pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{RPE_NO_SCOPE_JWT}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{INGEST_MGMT_URL}}/actuator/prometheus",
+              "host": [
+                "{{INGEST_MGMT_URL}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Mint with: deploy/oauth/mint-jwt.sh --scope other:scope"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "INGEST_URL",
+      "value": "http://localhost:8084"
+    },
+    {
+      "key": "INGEST_MGMT_URL",
+      "value": "http://localhost:9084"
+    },
+    {
+      "key": "INGEST_WEBHOOK_SECRET",
+      "value": "whsec_dev"
+    },
+    {
+      "key": "RPE_SCRAPE_JWT",
+      "value": ""
+    },
+    {
+      "key": "RPE_WRONG_AUD_JWT",
+      "value": ""
+    },
+    {
+      "key": "RPE_NO_SCOPE_JWT",
+      "value": ""
+    },
+    {
+      "key": "lastEventId",
+      "value": ""
+    },
+    {
+      "key": "lastBody",
+      "value": ""
+    }
+  ]
+}

@@ -187,8 +187,8 @@ export $(grep -v '^#' .env | xargs)
 # 5a. All-in-one DEV convenience (infra + detection-on-host via mvn + triage profile):
 docker compose up -d
 
-# 5b. CANONICAL four-service topology (ADR-17 Stage 5 — all services as containers):
-#     rpe-ingest-service is not in this compose file yet; run it per step 6.
+# 5b. CANONICAL five-service topology (ADR-17 Stage 5 + ingest, ADR-33 — all services as containers).
+#     rpe-ingest-service (8084) is included; step 6 below is the host-run alternative.
 docker compose -f deploy/docker-compose.services.yml up -d
 
 # 6. Run services individually. Each service is its own module (ADR-17).
@@ -249,6 +249,51 @@ open http://localhost:9090
 # Grafana (admin / value from .env GRAFANA_PASSWORD)
 open http://localhost:3000
 ```
+
+---
+
+## Smoke Test
+
+Run after Quick Start steps 1–3 and 5b (`up -d --build`). Postman equivalents: `postman/rpe-ingest.json`
+(webhook folder works against compose; the management folder needs 9084 reachable, which compose deliberately
+does not publish).
+
+```bash
+# 0. Helper. Define it again in every new shell (`dc` is also an unrelated calculator binary).
+dc() { docker compose --env-file .env -f deploy/docker-compose.services.yml "$@"; }
+dc ps --format 'table {{.Service}}\t{{.Status}}'          # expect every service (healthy)
+
+# 1. Ingest management boundary (ADR-19). 9084 is unpublished, so exec into the container.
+TOKEN=$(bash deploy/oauth/mint-jwt.sh)
+m() { dc exec -T rpe-ingest-service wget -S -O /dev/null "$@" 2>&1 | grep -E 'HTTP/|ERROR'; }
+for p in prometheus health health/readiness env; do echo "== $p (no token)"; m http://localhost:9084/actuator/$p; done
+m --header "Authorization: Bearer $TOKEN" http://localhost:9084/actuator/prometheus
+#    expect: 401, 401, 200 (readiness is public), 401, then 200 with a valid token
+
+# 2. Webhook port from the host (8084 serves only the webhook; everything else is denied)
+for u in localhost:8084/webhooks/razorpay localhost:8084/nothing localhost:8084/actuator/prometheus; do
+  printf '%s -> ' "$u"; curl -s -o /dev/null -w '%{http_code}\n' "http://$u"; done
+#    expect: 405 (wrong method), 403 (unknown path), 401 (no token)
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' \
+  http://localhost:8084/webhooks/razorpay                              # expect 401 (HMAC check)
+head -c 70000 /dev/zero | tr '\0' 'a' | curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  -H 'Content-Type: application/json' --data-binary @- http://localhost:8084/webhooks/razorpay   # expect 413
+
+# 3. Pipeline: produce, then assert. The e2e event ids are fixed, so clear earlier ingest rows before a re-run:
+#    DELETE FROM ingest.inbox WHERE event_id LIKE 'evt_e2e_ingest_%';   (psql / DBeaver, database rpe)
+export COMPOSE_FILE="$PWD/deploy/docker-compose.services.yml" COMPOSE_ENV_FILES="$PWD/.env"
+NON_INTERACTIVE=1 INGEST=1 bash synthetic-e2e/run_e2e.sh
+INGEST=1 bash synthetic-e2e/assert_e2e.sh                              # expect: T0 RESULT: PASS=18 FAIL=0
+unset COMPOSE_FILE COMPOSE_ENV_FILES
+
+# 4. Metrics: http://localhost:9090/targets shows all five jobs UP. In http://localhost:9090/graph:
+#    rpe_ingest_inbox_published_total (>= 1 after step 3), rpe_ingest_inbox_pending (0),
+#    rpe_ingest_inbox_pending_oldest_age_seconds (0), rpe_ingest_publish_failures_total{reason="kafka"|"timeout"} (0)
+```
+
+Not covered here: end-to-end trace stitching (webhook → inbox → `payment.events` → detection, ADR-25) needs an OTLP
+backend, which compose does not run. Check `SELECT traceparent FROM ingest.inbox ORDER BY id DESC LIMIT 5;` for
+stored contexts; spans themselves are a k8s-only check.
 
 ---
 
