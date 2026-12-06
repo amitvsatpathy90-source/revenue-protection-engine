@@ -2,9 +2,9 @@
 asset_id: adr-20-kafka-transport-auth-and-acls
 asset_path: docs/adrs/ADR-20.md
 asset_type: adr
-version: 1.0.0
+version: 1.1.0
 created: 2026-06-28
-last_updated: 2026-06-28
+last_updated: 2026-12-06
 status: ACCEPTED
 reversal_cost: LOW
 owner: amit
@@ -64,6 +64,8 @@ and a **per-service identity**. That ownership matrix *is* the least-privilege A
 |                 | topic `payment.alerts.DLT`                                   | WRITE, DESCRIBE  |
 | `rpe-triage`    | topic `payment.alerts` / group `rpe-triage-agent`            | READ             |
 |                 | topics `payment.alerts.triaged`, `payment.alerts.triage.DLT` | WRITE, DESCRIBE  |
+| `rpe-ingest`    | topic `payment.events`                                       | WRITE, DESCRIBE  |
+|                 | cluster                                                      | IDEMPOTENT_WRITE |
 
 This makes one-writer-per-topic (ADR-17/18) **broker-enforced**: a misconfigured
 `DeadLetterPublishingRecoverer` (the ADR-18 hazard) is rejected with
@@ -148,3 +150,4 @@ No data migration; topics and offsets are unaffected.
 | Version | Date       | Author | Description                                                                                                                                          |
 |---------|------------|--------|------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1.0.0   | 2026-06-28 | @amit  | Initial — ACCEPTED. Establishes Kafka transport auth via SASL_SSL/SCRAM-SHA-512 and enforces broker-side least-privilege ACLs per service principal. |
+| 1.1.0   | 2026-12-06 | @amit  | Adds the rpe-ingest principal (WRITE, DESCRIBE payment.events; IDEMPOTENT_WRITE) per ADR-33.                                                         |

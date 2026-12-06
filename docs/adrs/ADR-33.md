@@ -2,7 +2,7 @@
 asset_id: adr-33-rpe-ingest-service
 asset_path: docs/adrs/ADR-33.md
 asset_type: adr
-version: 1.4.0
+version: 1.5.0
 created: 2026-11-21
 last_updated: 2026-12-06
 status: ACCEPTED
@@ -71,6 +71,10 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
     the interrupt flag set, partial acknowledgement) and `IngestBoundaryIntegrationTest` (ADR-19 matrix on the real
     JwtDecoder, metrics export, webhook edge statuses, trace capture) run on Testcontainers PostgreSQL with no broker.
     The Kafka send path stays covered by unit tests and the compose e2e.
+13. Infra wiring (2026-12-06). Database: `deploy/postgres/ingest-role.sql` provisions `ingest_role` (owns schema
+    `ingest`, CONNECT only, search_path pinned) for fresh databases; compose keeps the shared `rpe` user. Kafka:
+    `rpe-ingest` holds WRITE, DESCRIBE on `payment.events` and IDEMPOTENT_WRITE (ADR-20). Pool: `maximum-pool-size` is
+    explicit at 10 and is retuned after the P6 load test. The frozen k8s stack is not extended (see its README).
 
 ## Alternatives Considered
 
@@ -123,3 +127,4 @@ MEDIUM. A new service, an inbox table and an exposed surface; detection is untou
 | 1.2.0   | 2026-12-01 | @amit  | Edge hardening: body cap, management port, platform request threads, Hikari timeout (item 10); residual risks updated. |
 | 1.3.0   | 2026-12-05 | @amit  | Metrics and trace propagation (item 11); actuator described as OAuth2-guarded; stale residual risks removed.           |
 | 1.4.0   | 2026-12-06 | @amit  | Integration tests on real PostgreSQL (item 12); interrupt-rollback and V3 residual risks closed.                       |
+| 1.5.0   | 2026-12-06 | @amit  | Infra wiring: ingest_role script, Kafka principal, explicit pool size (item 13).                                       |

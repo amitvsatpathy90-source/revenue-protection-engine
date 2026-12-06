@@ -3,6 +3,17 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.28 — 2026-12-06
+
+`rpe-ingest-service` infra wiring (ADR-33 item 13, ADR-20):
+
+- `deploy/postgres/ingest-role.sql`: least-privilege `ingest_role` and `ingest` schema for fresh databases; verified
+  on PostgreSQL 16 (migrations V1 to V3 apply as the role; writes outside its schema are denied).
+- `deploy/kafka/provision-acls.sh`: `rpe-ingest` principal with WRITE, DESCRIBE on `payment.events`.
+- `application.yml`: explicit Hikari `maximum-pool-size: 10`.
+- Not done: k8s manifests (frozen stack, by policy), ECR and ECS wiring (sibling repo, P10), pool tuning (P6).
+- **Tests:** ingest: <N> run (`mvn -f rpe-ingest-service/pom.xml verify`), measured 2026-12-06; no test code changed.
+
 ## v1.27 — 2026-12-06
 
 `rpe-ingest-service` integration tests (ADR-33 item 12, ADR-25 R6):
@@ -50,7 +61,8 @@ Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-1
   fallback. ERROR dispatches are permitted so MVC's 404/405/413 are not masked as 403. Unknown paths return 403.
 - `rpe-ingest-service` added to `deploy/docker-compose.services.yml` (8084 published, 9084 not), with a Dockerfile and a
   `rpe-ingest` Prometheus job.
-- Verified manually: management-port auth matrix on 9084, Prometheus target up, `assert_e2e.sh` T0 PASS=18 FAIL=0 with `INGEST=1`.
+- Verified manually: management-port auth matrix on 9084, Prometheus target up, `assert_e2e.sh` T0 PASS=18 FAIL=0 with
+  `INGEST=1`.
 - Not done: publish-failure and backlog metrics, trace propagation (ADR-25), `ingest_role`/k8s/ACL wiring, TLS (P5),
   an automated test of the management-port boundary (Testcontainers IT).
 - **Tests:** ingest: 55 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
@@ -63,7 +75,8 @@ Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-1
 - Webhook body capped at `ingest.max-body-size` (64KB): 413 before verification, bounded read covers chunked bodies.
 - Actuator moved to `management.server.port` (9084, `health,info`); `/actuator/**` is no longer served on 8084 (ADR-19).
 - Tomcat request threads are platform threads (`spring.threads.virtual.enabled=false`); the inbox insert stays off
-  virtual threads (ADR-01). Hikari `connection-timeout` 2s so pool exhaustion returns 5xx inside the gateway's 5s window.
+  virtual threads (ADR-01). Hikari `connection-timeout` 2s so pool exhaustion returns 5xx inside the gateway's 5s
+  window.
 - Not done: rate limiting (ALB/WAF, P5), publish-failure and backlog metrics with an export path, trace propagation
   (ADR-25), `ingest_role` and k8s/ACL wiring, TLS (P5).
 - **Tests:** ingest: 55 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
@@ -78,9 +91,11 @@ Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-1
 - Failure handling: a failed send commits only acknowledged rows; an interrupt rolls the cycle back; monotonic cycle
   budget; `markPublished` guarded on status PENDING. Ordering is best effort, delivery is at-least-once.
 - Flyway V2: CHECK requiring a non-empty `account_id` on forwarded rows. `BoundaryHandler` + ArchUnit rule (ADR-21).
-- `synthetic-e2e/` section 7 (`INGEST=1`): new, duplicate, bad-signature and missing-account webhooks (assertions I1-I4).
+- `synthetic-e2e/` section 7 (`INGEST=1`): new, duplicate, bad-signature and missing-account webhooks (assertions
+  I1-I4).
 - Triage config pinned: `max-poll-records` 5 (1 under `ollama-local`), 60s shutdown phase under `ollama-local` (ADR-32).
-- Not done: body-size cap, rate limiting, actuator port separation, publish-failure metrics, trace propagation, TLS (P5).
+- Not done: body-size cap, rate limiting, actuator port separation, publish-failure metrics, trace propagation, TLS
+  (P5).
 - **Tests:** ingest: 49 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-11-30.
 
@@ -106,8 +121,8 @@ Per-verdict evidence-grounding signals (observability only; `rpe-triage-agent`, 
 
 - `EvidenceValidator.Result` carries `supplied` and `dropped`; pure `classify(Result)` yields
   `EVIDENCE_STRIPPED | EVIDENCE_PARTIAL_DROP | NO_EVIDENCE`.
-- `TriageAgent` emits `triage.verdict.signal{signal}` and one log line per flagged verdict
-  (`alert_id`, signal names, `supplied` and `dropped` counts only).
+- `TriageAgent` emits `triage.verdict.signal{signal}` and one log line per flagged verdict (`alert_id`, signal names,
+  `supplied` and `dropped` counts only).
 - `RagEvalPgVectorIntegrationTest` is now tagged `rageval` and excluded from the default test run;
   opt in with `-Prageval` (Surefire `groups`/`excludedGroups` via `test.includeTags`/`test.excludeTags`).
 - Not done: confidence calibration, human-review routing, severity comparison against the degraded
@@ -124,7 +139,8 @@ RAG goes live on the v1 keyed-lookup path (runtime change, `rpe-triage-agent` on
   `TriageVectorRepository.findByRuleName`, `ORDER BY id LIMIT topK`). No embedding call on the v1 path; chat-CB-open
   still skips RAG entirely. The R4j chain is shared between `retrieve` and `retrieveByRule`. `TriageService` no longer
   takes a `RagEmbeddingClient`; embedding code and config stay for the v2 similarity corpus.
-- **Observability / safety:** untagged counter `triage.rag.retrieval.empty` (keyed lookup found no row); `findByRuleName`
+- **Observability / safety:** untagged counter `triage.rag.retrieval.empty` (keyed lookup found no row);
+  `findByRuleName`
   runs with a 3s JDBC statement timeout so an abandoned query releases its pooled connection.
 - **Tests:** keyed-lookup service tests, a seed-vs-`TOOLS_BY_RULE` consistency test, `RagRetrievalClientTest` (R4j chain
   on both entry points: error, timeout, circuit-open, bulkhead-full), and the first repository integration test on real
