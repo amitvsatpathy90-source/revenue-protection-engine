@@ -2,9 +2,9 @@
 asset_id: adr-17-service-decomposition-correctness-safe-seams
 asset_path: docs/adrs/ADR-17.md
 asset_type: adr
-version: 1.1.0
+version: 1.2.0
 created: 2026-06-17
-last_updated: 2026-11-30
+last_updated: 2026-12-06
 status: ACCEPTED
 reversal_cost: MEDIUM
 tags: [ decomposition, microservices, kafka, data-ownership, service-boundaries ]
@@ -187,8 +187,10 @@ unchanged; it is simply applied four times.
 - **Extended by:** ADR-33 (2026-11-30) adds a fifth module, `rpe-ingest-service`, the only public RPE surface, feeding
   `payment.events`. It sits outside the four-service detection decomposition: the §3.5 sibling-build rules apply, it
   owns schema `ingest` with Flyway history `flyway_schema_history_ingest` (§5.2), and it talks to the pipeline only
-  through Kafka (§3.2). "Four services" in this ADR means the detection pipeline. Not yet done for ingest: per-service
-  DB role and grants, Kafka principal and ACL, k8s manifest and NetworkPolicy.
+  through Kafka (§3.2). "Four services" in this ADR means the detection pipeline. Per-service wiring (2026-12-06):
+  `ingest_role` owns schema `ingest` only (`deploy/postgres/ingest-role.sql`, plus a managed role in the k8s
+  stack), the `rpe-ingest` Kafka principal holds WRITE, DESCRIBE on `payment.events` (ADR-20), and the k8s stack
+  gains an ingest Deployment with NetworkPolicies as a deliberate exception to its freeze (§10).
 
 ---
 
@@ -417,7 +419,9 @@ non-trivial.
 - **`deploy/k8s/` frozen as the Stage-6 exhibit (2026-07-25).** The canonical cloud deployment is
   ECS Fargate (`chaosforge-infra/rpe/`, sibling repo); local canonical stays
   `deploy/docker-compose.services.yml`. The k8s stack is retained as delivered, exempt from
-  sizing/scrape/rules parity — see `deploy/k8s/README.md` for the freeze terms.
+  sizing/scrape/rules parity — see `deploy/k8s/README.md` for the freeze terms. Exception (2026-12-06):
+  `rpe-ingest-service` (ADR-33) was added to the stack with its `ingest_role` and NetworkPolicies; the other
+  manifests stay at delivery values.
 - **Per-service Postgres schema + scoped roles — Stage 6 delivered.** See §7 Stage 6 entry above.
   Physical DB-per-service is still a non-goal (§4 / §5.2); schema isolation with scoped GRANTs is the
   documented boundary for this artifact.
@@ -431,3 +435,4 @@ non-trivial.
 |---------|------------|--------|---------------------------------------------------------------------------------------------------------------------------------------|
 | 1.0.0   | 2026-06-17 | @amit  | Initial — ACCEPTED. Four-service decomposition along correctness-safe seams; ratifies the microservices decomposition rules.          |
 | 1.1.0   | 2026-11-30 | @amit  | Amendment: `rpe-ingest-service` (ADR-33) recorded as a fifth module outside the four-service detection decomposition (§3.7, Related). |
+| 1.2.0   | 2026-12-06 | @amit  | Amendment: ingest wiring recorded (`ingest_role`, Kafka principal, k8s exception) (§3.7, §10).                                        |
