@@ -57,6 +57,15 @@ data:
         authorization:
           type: Bearer
           credentials_file: /etc/prometheus/scrape-token/token
+    
+      # Management port, not the webhook port (ADR-33): separate Service, never exposed.
+      - job_name: rpe-ingest
+        static_configs:
+          - targets: ['rpe-ingest-service-mgmt.rpe.svc.cluster.local:9084']
+        metrics_path: /actuator/prometheus
+        authorization:
+          type: Bearer
+          credentials_file: /etc/prometheus/scrape-token/token
 
       # No auth block on purpose: the OTel collector's /metrics is unauthenticated (ADR-25).
       - job_name: otel-collector

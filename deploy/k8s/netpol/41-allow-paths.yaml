@@ -6,6 +6,7 @@
 #   relay     → Kafka (produce payment.alerts) + Postgres
 #   alert     → Kafka (consume payment.alerts, produce payment.alerts.DLT) + Postgres
 #   triage    → Kafka (consume payment.alerts, produce triaged+triage.DLT) + Redis + Postgres
+#   ingest    → Kafka (produce payment.events) + Postgres; webhook :8084 in, management :9084 from Prometheus only
 #   Prometheus → all services :actuator
 #   All services → jwks-stub :80 (ADR-19 JWKS fetch — see the scoped pair at the bottom)
 #   All pods  → kube-dns (CoreDNS)
@@ -151,6 +152,44 @@ spec:
   ingress:
     - ports: [{port: 8081}]
 
+# ── ingest-service (ADR-33) ───────────────────────────────────────────────────
+# Egress: Kafka, Postgres and OTLP/HTTP (4318, what OTEL_EXPORTER_OTLP_ENDPOINT uses). No Redis.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingest-egress
+  namespace: rpe
+spec:
+  podSelector:
+    matchLabels:
+      app: rpe-ingest-service
+  policyTypes: [Egress]
+  egress:
+    - ports: [{port: 9092}]    # Kafka (produce payment.events)
+    - ports: [{port: 5432}]    # Postgres (inbox)
+    - ports: [{port: 4318}]    # OTel collector OTLP/HTTP
+# Management is scoped to Prometheus. The webhook port has no source restriction here; P5 narrows it
+# to the load balancer / ingress controller.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingest-ingress
+  namespace: rpe
+spec:
+  podSelector:
+    matchLabels:
+      app: rpe-ingest-service
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 8084}]    # webhook
+    - from:
+        - podSelector:
+            matchLabels:
+              app: rpe-prometheus
+      ports: [{port: 9084}]    # management: Prometheus scrape only
+
 # ── Prometheus (scrape egress to all actuator ports + OTel collector) ────────
 ---
 apiVersion: networking.k8s.io/v1
@@ -168,6 +207,7 @@ spec:
     - ports: [{port: 8081}]    # triage actuator
     - ports: [{port: 8082}]    # relay actuator
     - ports: [{port: 8083}]    # alert actuator
+    - ports: [{port: 9084}]    # ingest management (actuator)
     - ports: [{port: 8889}]    # OTel collector prometheus exporter
     - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]  # DNS
 
@@ -219,6 +259,7 @@ spec:
               cnpg.io/cluster: rpe-pg
     - ports: [{port: 5432}]
     - ports: [{port: 53}, {port: 53, protocol: TCP}]
+    - ports: [{port: 443, protocol: TCP}]  # Kubernetes API
 
 # ── JWKS stub (ADR-19: every service fetches the JWK Set at decoder init/refresh) ─────
 # Scoped pod-to-pod (not port-only like the service egress rules above) because the stub is a
@@ -235,7 +276,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: [rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent]
+        values: [rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent, rpe-ingest-service]
   policyTypes: [Egress]
   egress:
     - to:
@@ -260,5 +301,5 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent]
+                values: [rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent, rpe-ingest-service]
       ports: [{port: 80}]

@@ -1,0 +1,148 @@
+# rpe-ingest-service (ADR-33): Razorpay webhook edge -> Postgres inbox -> payment.events.
+# 8084 = webhook (the only public surface), 9084 = management (OAuth2-guarded actuator, ADR-19; never expose).
+# Probes use the management port: liveness/readiness are public on the management chain.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rpe-ingest-service
+  namespace: rpe
+  labels:
+    app: rpe-ingest-service
+    app.kubernetes.io/part-of: rpe
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rpe-ingest-service
+  template:
+    metadata:
+      labels:
+        app: rpe-ingest-service
+    spec:
+      # Graceful shutdown (ADR-22): preStop(5s) + bounded publisher stop + margin.
+      terminationGracePeriodSeconds: 45
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ingest
+          image: rpe-ingest-service:latest
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          ports:
+            - containerPort: 8084
+              name: webhook
+            - containerPort: 9084
+              name: management
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://rpe-otel-collector.rpe.svc.cluster.local:4318/v1/traces
+            - name: RPE_OAUTH_ISSUER
+              valueFrom:
+                configMapKeyRef:
+                  name: rpe-oauth-config
+                  key: issuer
+            - name: RPE_OAUTH_JWKS_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: rpe-oauth-config
+                  key: jwks-uri
+            - name: RPE_OAUTH_AUDIENCE
+              valueFrom:
+                configMapKeyRef:
+                  name: rpe-oauth-config
+                  key: audience
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: redpanda.rpe.svc.cluster.local:9092
+            - name: DB_URL
+              value: jdbc:postgresql://rpe-pg-rw.rpe.svc.cluster.local:5432/rpe?currentSchema=ingest
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rpe-ingest-db
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rpe-ingest-db
+                  key: password
+            # Gateway signing secret; blank fails startup. Fill imperatively (see 11-role-secrets.yaml header).
+            - name: RAZORPAY_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: rpe-ingest-webhook
+                  key: secret
+            - name: INGEST_MANAGEMENT_PORT
+              value: "9084"
+            # temurin's default HOME is unwritable under readOnlyRootFilesystem (arch-audit F-01).
+            - name: HOME
+              value: /tmp
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 9084
+            initialDelaySeconds: 25
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 9084
+            initialDelaySeconds: 25
+            periodSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Webhook Service: the ALB / Ingress target in P5. Management is a separate Service so it is never
+# reachable through whatever exposes the webhook.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rpe-ingest-service
+  namespace: rpe
+  labels:
+    app: rpe-ingest-service
+spec:
+  selector:
+    app: rpe-ingest-service
+  ports:
+    - port: 8084
+      targetPort: 8084
+      name: webhook
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rpe-ingest-service-mgmt
+  namespace: rpe
+  labels:
+    app: rpe-ingest-service
+spec:
+  selector:
+    app: rpe-ingest-service
+  ports:
+    - port: 9084
+      targetPort: 9084
+      name: management

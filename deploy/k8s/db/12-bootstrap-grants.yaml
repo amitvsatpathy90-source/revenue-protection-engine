@@ -41,9 +41,9 @@ spec:
               HOST=rpe-pg-rw.rpe.svc.cluster.local
               until psql -h "$HOST" -U postgres -d rpe -tAc \
                 "SELECT count(*) FROM pg_roles WHERE rolname IN \
-                ('detection_role','relay_role','alert_role','triage_role')" \
-                | grep -q '^4$'; do
-                echo "waiting for all 4 managed roles..."; sleep 3
+                ('detection_role','relay_role','alert_role','triage_role','ingest_role')" \
+                | grep -q '^5$'; do
+                echo "waiting for all 5 managed roles..."; sleep 3
               done
               echo "all roles present"
       containers:
@@ -67,14 +67,17 @@ spec:
             - ON_ERROR_STOP=1
             - -c
             - |
+              -- 0. ingest schema (ADR-33): created here, not in initdb, so existing clusters pick it up too
+              CREATE SCHEMA IF NOT EXISTS ingest AUTHORIZATION ingest_role;
               -- 1. Schema ownership → each role can CREATE TABLE in its own schema
               ALTER SCHEMA detection OWNER TO detection_role;
               ALTER SCHEMA alert     OWNER TO alert_role;
               ALTER SCHEMA triage    OWNER TO triage_role;
+              ALTER SCHEMA ingest    OWNER TO ingest_role;
 
               -- 2. CONNECT on the shared database
               GRANT CONNECT ON DATABASE rpe
-                TO detection_role, relay_role, alert_role, triage_role;
+                TO detection_role, relay_role, alert_role, triage_role, ingest_role;
 
               -- 3. USAGE on schemas each cross-service reader needs
               GRANT USAGE ON SCHEMA detection TO relay_role;
@@ -85,6 +88,7 @@ spec:
               ALTER ROLE relay_role     SET search_path = detection;
               ALTER ROLE alert_role     SET search_path = alert;
               ALTER ROLE triage_role    SET search_path = triage, alert;
+              ALTER ROLE ingest_role    SET search_path = ingest;
 
               -- 5. Cross-schema default privileges (ADR-17 §5.3 — broad defaults here;
               -- column-level UPDATE restriction tightened in 13-post-flyway-grants.yaml
