@@ -109,6 +109,7 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
   until the ALB.
 - The backlog `count(*)` is O (backlog); the 10s refresh bounds the cost. Flyway V3, the advisory lock and rollback
   on interrupt are not yet tested against real PostgreSQL (Testcontainers IT pending).
+- Compose runs every service as the shared `rpe` user; least privilege (`ingest_role`) applies to k8s and ECS only.
 
 ## Reversal Cost
 

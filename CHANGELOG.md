@@ -11,8 +11,8 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
   on PostgreSQL 16 (migrations V1 to V3 apply as the role; writes outside its schema are denied).
 - `deploy/kafka/provision-acls.sh`: `rpe-ingest` principal with WRITE, DESCRIBE on `payment.events`.
 - `application.yml`: explicit Hikari `maximum-pool-size: 10`.
-- Not done: k8s manifests (frozen stack, by policy), ECR and ECS wiring (sibling repo, P10), pool tuning (P6).
-- **Tests:** ingest: <N> run (`mvn -f rpe-ingest-service/pom.xml verify`), measured 2026-12-06; no test code changed.
+- Not done: k8s apply on a live cluster (manifests parsed, not applied), ECR and ECS wiring (sibling repo), pool tuning.
+- **Tests:** ingest: 88 run (`mvn -f rpe-ingest-service/pom.xml verify`), measured 2026-12-06; no test code changed.
 
 ## v1.27 — 2026-12-06
 
