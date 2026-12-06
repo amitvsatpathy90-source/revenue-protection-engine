@@ -2,9 +2,9 @@
 asset_id: adr-25-distributed-tracing
 asset_path: docs/adrs/ADR-25.md
 asset_type: adr
-version: 1.1.0
+version: 1.2.0
 created: 2026-06-30
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 status: ACCEPTED
 reversal_cost: LOW
 owner: amit
@@ -148,8 +148,10 @@ that surface is covered by Spring observation + the manual outbox span.
 - **R5 — Exporter back-pressure.** A wedged collector fills the batch span processor queue; OTel
   drops spans (logged), it does not block. Acceptable — observability degrades, the pipeline does not.
 - **R6 — Ingest rows without a context.** Rows written before V3, or when no span is active on the request thread,
-  carry NULL and publish under a fresh trace. Only the stitch's unit-level behaviour is tested; the runtime
-  assertion (webhook → inbox → `payment.events` → detection) needs an OTLP backend and is a k8s-only check.
+  carry NULL and publish under a fresh trace. Capture on a signed webhook request is asserted in
+  `IngestBoundaryIntegrationTest` (sampled traceparent stored) and was seen populated on compose. The restore side
+  is unit-tested; the full stitch (webhook → inbox → `payment.events` → detection) needs an OTLP backend and is a
+  k8s-only check.
 
 ## Reversal Cost
 
@@ -180,3 +182,4 @@ outbox seam stays broken). No topic, payload, or alert-contract change.
 |---------|------------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1.0.0   | 2026-06-30 | @amit  | Initial — ACCEPTED. Replaces agent-only tracing with app-level Micrometer Observation, stitching W3C trace context across the transactional outbox via additive schema columns. |
 | 1.1.0   | 2026-12-05 | @amit  | Adds the ingest inbox stitch (decision 3a, R6): trace context persisted in `ingest.inbox` (V3), restored by the poller.                                                         |
+| 1.2.0   | 2026-12-06 | @amit  | R6 updated: request-thread trace capture asserted in an integration test; full stitch still k8s-only.                                                                           |

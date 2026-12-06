@@ -3,6 +3,19 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.27 — 2026-12-06
+
+`rpe-ingest-service` integration tests (ADR-33 item 12, ADR-25 R6):
+
+- `InboxPostgresIntegrationTest`: V3 columns, trace-context round trip, dedup constraints, advisory lock exclusion,
+  rollback with the interrupt flag set, partial-ack commit; all on real PostgreSQL.
+- `IngestBoundaryIntegrationTest`: actuator auth matrix on the production JwtDecoder (in-test JWKS), exported ingest
+  metrics, webhook edge statuses, traceparent stored on a signed request.
+- Not done: `ingest_role`/k8s/ACL wiring, Kafka send path against a broker in an IT, TLS (P5), OTLP trace
+  stitching check.
+- **Tests:** ingest: 88 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
+  2026-12-06 (73 unit, 15 integration).
+
 ## v1.26 — 2026-12-05
 
 `rpe-ingest-service` metrics and trace propagation (ADR-25, ADR-33 item 11, ADR-19 R6):
