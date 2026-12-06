@@ -16,6 +16,7 @@ spring:
     # Secrets via environment ONLY: no default, startup fails fast without it
     password: ${DB_PASSWORD}
     hikari:
+      maximum-pool-size: 10      # poller holds 1 per cycle; webhook inserts share the rest.
       connection-timeout: 2000   # pool exhaustion fails in 2s, inside the gateway's 5s ack window
       validation-timeout: 1000   # must stay below connection-timeout
   flyway:

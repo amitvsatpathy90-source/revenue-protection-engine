@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# provision-acls.sh — least-privilege per-service Kafka principals + ACLs (ADR-20).
+# provision-acls.sh — least-privilege per-service Kafka principals + ACLs (ADR-20, ADR-33).
 #
 # Idempotent: re-runnable. The ACL matrix is derived directly from RPE's one-writer-per-topic
-# ownership (ADR-17 §3.4, ADR-18) — each service authenticates as its own SCRAM principal and
-# is granted ONLY the topics/groups its bounded context requires. A coding bug that writes the
+# ownership (ADR-17 §3.4, ADR-18, ADR-33) — each service authenticates as its own SCRAM principal
+# and is granted ONLY the topics/groups its bounded context requires. A coding bug that writes the
 # wrong topic is then rejected at the broker (TopicAuthorizationException), turning the
 # single-writer convention into a runtime guarantee.
 #
@@ -22,12 +22,19 @@ create_user() { # $1=service  $2=password
   "${RPK[@]}" acl user create "rpe-$1" -p "$2" 2>/dev/null \
     || echo "    user rpe-$1 already exists — skipping"
 }
+create_user ingest    "${KAFKA_PW_INGEST:?}"
 create_user detection "${KAFKA_PW_DETECTION:?}"
 create_user relay     "${KAFKA_PW_RELAY:?}"
 create_user alert     "${KAFKA_PW_ALERT:?}"
 create_user triage    "${KAFKA_PW_TRIAGE:?}"
 
 acl() { "${RPK[@]}" acl create --allow-principal "User:$1" "${@:2}" || true; }
+
+echo "==> rpe-ingest: produce payment.events (webhook inbox publisher, ADR-33)"
+# Sole service writer for payment.events (rpe-operator also writes here during DLT re-drive).
+# Non-transactional idempotent producer (enable.idempotence=true), so no --transactional-id ACL.
+acl rpe-ingest --operation write --operation describe --topic payment.events
+acl rpe-ingest --operation idempotent-write --cluster
 
 echo "==> rpe-detection: consume payment.events; produce payment.events.DLT"
 acl rpe-detection --operation read              --topic payment.events
