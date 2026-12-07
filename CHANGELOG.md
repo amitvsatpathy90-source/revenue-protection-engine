@@ -3,6 +3,16 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.29 — 2026-12-07
+
+`rpe-ingest-service` image publishing (ADR-33, P5):
+
+- CI `push-images` matrix gains `rpe-ingest-service` -> ECR repo `rpe/ingest`; tagging unchanged (immutable 12-character
+  Git SHA).
+- Not done: the `rpe/ingest` repo and the ingest ECS service (sibling repo, ADR-0405), Kafka SASL and ACLs on AWS, k8s
+  apply on a live cluster.
+- **Tests:** no code changed; ingest: 88 run as in v1.28.
+
 ## v1.28 — 2026-12-06
 
 `rpe-ingest-service` infra wiring (ADR-33 item 13, ADR-20):
