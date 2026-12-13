@@ -100,3 +100,7 @@ ollama-request-logs-*/
 scripts/triage-ollama-replay/results/*
 !scripts/triage-ollama-replay/results/.gitkeep
 !scripts/triage-ollama-replay/results/reference-*.txt
+
+# --- k6 run summaries ---
+k6/results/*
+!k6/results/.gitkeep
