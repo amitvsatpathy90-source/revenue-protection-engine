@@ -73,7 +73,7 @@ validity; the application results govern.
 ## Residual Risks (explicit)
 
 - Why the model omits the narrative is not established; completion bodies are not logged.
-- Behavior on OpenAI is not measured (no-spend constraint). Nothing here speaks to the P2 8B tool-call-validity metric
+- Behavior on OpenAI is not measured (no-spend constraint). Nothing here speaks to the tool-call-validity metric
   or to production behavior.
 - Replay covers one empty-snapshot conversation; results do not generalize to non-empty account histories.
 - Per-rule differences in the batch are not established at these sample sizes.

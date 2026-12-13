@@ -110,7 +110,6 @@ jobs:
     strategy:
       matrix:
         include: # service dir -> ECR repo name (chaosforge-infra rpe/ecr.tf)
-          # rpe-ingest-service joins once it has a Dockerfile and an rpe/ingest ECR repo (P5).
           - dir: rpe-detection-service
             repo: rpe/detection
           - dir: rpe-relay-service

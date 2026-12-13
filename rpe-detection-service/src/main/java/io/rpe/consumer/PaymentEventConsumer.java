@@ -203,7 +203,7 @@ public class PaymentEventConsumer implements ConsumerSeekAware {
         TraceCarrier trace = traceContextWriter.capture();
         Runnable task = () -> processEvent(consumerRecord, ack, trace);
 
-        // Single lane-vs-buffer routing decision lives in the handler (EADIE audit)
+        // Single lane-vs-buffer routing decision lives in the handler
         cbFallbackHandler.dispatch(event.accountId(), task);
     }
 

@@ -5,7 +5,7 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
 
 ## v1.29 — 2026-12-07
 
-`rpe-ingest-service` image publishing (ADR-33, P5):
+`rpe-ingest-service` image publishing (ADR-33):
 
 - CI `push-images` matrix gains `rpe-ingest-service` -> ECR repo `rpe/ingest`; tagging unchanged (immutable 12-character
   Git SHA).
@@ -32,7 +32,7 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
   rollback with the interrupt flag set, partial-ack commit; all on real PostgreSQL.
 - `IngestBoundaryIntegrationTest`: actuator auth matrix on the production JwtDecoder (in-test JWKS), exported ingest
   metrics, webhook edge statuses, traceparent stored on a signed request.
-- Not done: `ingest_role`/k8s/ACL wiring, Kafka send path against a broker in an IT, TLS (P5), OTLP trace
+- Not done: `ingest_role`/k8s/ACL wiring, Kafka send path against a broker in an IT, TLS, OTLP trace
   stitching check.
 - **Tests:** ingest: 88 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-12-06 (73 unit, 15 integration).
@@ -49,7 +49,7 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
 - Docs: ADR-19 R6 and ADR-33 residual risks corrected; ADR-25 gains the inbox stitch; `postman/rpe-ingest.json`,
   root README Smoke Test and a rewritten `postman/README.md` token guide.
 - Not done: `ingest_role`/k8s/ACL wiring, Testcontainers IT (management-port boundary, advisory lock, rollback on
-  interrupt), TLS (P5), runtime trace stitching check (needs an OTLP backend).
+  interrupt), TLS, runtime trace stitching check (needs an OTLP backend).
 - **Tests:** ingest: 73 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-12-05.
 
@@ -73,7 +73,7 @@ Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-1
   `rpe-ingest` Prometheus job.
 - Verified manually: management-port auth matrix on 9084, Prometheus target up, `assert_e2e.sh` T0 PASS=18 FAIL=0 with
   `INGEST=1`.
-- Not done: publish-failure and backlog metrics, trace propagation (ADR-25), `ingest_role`/k8s/ACL wiring, TLS (P5),
+- Not done: publish-failure and backlog metrics, trace propagation (ADR-25), `ingest_role`/k8s/ACL wiring, TLS,
   an automated test of the management-port boundary (Testcontainers IT).
 - **Tests:** ingest: 55 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-12-03.
@@ -87,8 +87,8 @@ Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-1
 - Tomcat request threads are platform threads (`spring.threads.virtual.enabled=false`); the inbox insert stays off
   virtual threads (ADR-01). Hikari `connection-timeout` 2s so pool exhaustion returns 5xx inside the gateway's 5s
   window.
-- Not done: rate limiting (ALB/WAF, P5), publish-failure and backlog metrics with an export path, trace propagation
-  (ADR-25), `ingest_role` and k8s/ACL wiring, TLS (P5).
+- Not done: rate limiting (ALB/WAF), publish-failure and backlog metrics with an export path, trace propagation
+  (ADR-25), `ingest_role` and k8s/ACL wiring, TLS.
 - **Tests:** ingest: 55 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-12-01.
 
@@ -104,8 +104,7 @@ Docs only: `rpe-ingest-service` counted as the fifth service (it is not an ADR-1
 - `synthetic-e2e/` section 7 (`INGEST=1`): new, duplicate, bad-signature and missing-account webhooks (assertions
   I1-I4).
 - Triage config pinned: `max-poll-records` 5 (1 under `ollama-local`), 60s shutdown phase under `ollama-local` (ADR-32).
-- Not done: body-size cap, rate limiting, actuator port separation, publish-failure metrics, trace propagation, TLS
-  (P5).
+- Not done: body-size cap, rate limiting, actuator port separation, publish-failure metrics, trace propagation, TLS.
 - **Tests:** ingest: 49 run, 0 failures, 0 errors, 0 skipped (`mvn -f rpe-ingest-service/pom.xml verify`), measured
   2026-11-30.
 
@@ -119,7 +118,7 @@ Ollama dev chat provider and a tools-free verdict call (`rpe-triage-agent`):
   is logged on failure.
 - `scripts/triage-ollama-replay/`: diagnostic replay harness for two captured requests (not an e2e test).
 - Measured on llama3.2:3b, Ollama 0.40.16, lab only: 8/20 `LLM_TRIAGED` in a mixed batch; all degraded rows
-  `schema-validation`; 4/4 logged failures `verdict missing narrative`. Not measured: OpenAI behavior, the 8B P2 metric.
+  `schema-validation`; 4/4 logged failures `verdict missing narrative`. Not measured: OpenAI behavior.
   See ADR-31.
 - Not done: prompt change for the narrative, native Ollama starter comparison, OTEL export fix for other profiles.
 - **Tests:** harness: 9 offline pytest cases. Triage: 72 run, 0 failures, 0 errors, 0 skipped

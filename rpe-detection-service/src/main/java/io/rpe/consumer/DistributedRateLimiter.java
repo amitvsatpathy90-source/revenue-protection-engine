@@ -65,10 +65,9 @@ public class DistributedRateLimiter {
      * One token-bucket evaluation. Blocks on the lane VT (which parks without pinning a carrier,
      * the same model as {@link RedisGate} and {@code AccountClassificationService}).
      *
-     * @throws CallNotPermittedException when the
-     *                                                                         {@code ratelimit} CB is open — the caller treats this as "distributed unavailable"
-     *                                                                         and degrades to the local limiter.
-     * @throws RuntimeException                                                on timeout / Redis error — also a degrade-to-local signal.
+     * @throws CallNotPermittedException when the {@code ratelimit} CB is open — the caller treats this as
+     *                                   "distributed unavailable" and degrades to the local limiter.
+     * @throws RuntimeException          on timeout / Redis error — also a degrade-to-local signal.
      */
     public Decision tryConsume(String accountId, double ratePerSec, long keyTtlMs) {
         // No caller clock: rate_limit.lua reads redis.call('TIME') so every replica refills off

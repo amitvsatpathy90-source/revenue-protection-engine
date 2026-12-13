@@ -15,9 +15,10 @@ tags: [ ingest, webhook, razorpay, idempotency, inbox, kafka, public-surface, la
 
 ## Status
 
-`ACCEPTED` (2026-11-30) — implemented and verified on compose (P4): ingest tests, runtime publish, and the synthetic
-E2E ingest section (`INGEST=1`). Lab-validated only; no production traffic. AWS exposure (ALB, TLS) is P5 and
-out of scope here. Related: ADR-11 (additive `PaymentEvent` evolution), ADR-22 (shutdown windows).
+`ACCEPTED` (2026-11-30) — implemented and verified on compose: ingest tests, runtime publish, and the synthetic
+E2E ingest section (`INGEST=1`). Lab-validated only; no production traffic. AWS exposure (ALB, TLS) is out of scope
+here; the AWS front door is API Gateway in front of an internal ALB. Related: ADR-11 (additive `PaymentEvent`
+evolution), ADR-22 (shutdown windows).
 
 ## Context
 
@@ -74,7 +75,7 @@ and non-2xx treated as failure. A webhook carries no `lat`/`lon`.
 13. Infra wiring (2026-12-06). Database: `deploy/postgres/ingest-role.sql` provisions `ingest_role` (owns schema
     `ingest`, CONNECT only, search_path pinned) for fresh databases; compose keeps the shared `rpe` user. Kafka:
     `rpe-ingest` holds WRITE, DESCRIBE on `payment.events` and IDEMPOTENT_WRITE (ADR-20). Pool: `maximum-pool-size` is
-    explicit at 10 and is retuned after the P6 load test. The frozen k8s stack is not extended (see its README).
+    explicit at 10 and is retuned after the webhook load test. The frozen k8s stack is not extended (see its README).
 
 ## Alternatives Considered
 

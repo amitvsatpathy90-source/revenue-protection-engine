@@ -115,7 +115,7 @@ spec:
         - name: tmp
           emptyDir: {}
 ---
-# Webhook Service: the ALB / Ingress target in P5. Management is a separate Service so it is never
+# Webhook Service: the ALB / Ingress target. Management is a separate Service so it is never
 # reachable through whatever exposes the webhook.
 apiVersion: v1
 kind: Service

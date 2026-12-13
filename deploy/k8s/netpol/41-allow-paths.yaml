@@ -169,8 +169,8 @@ spec:
     - ports: [{port: 9092}]    # Kafka (produce payment.events)
     - ports: [{port: 5432}]    # Postgres (inbox)
     - ports: [{port: 4318}]    # OTel collector OTLP/HTTP
-# Management is scoped to Prometheus. The webhook port has no source restriction here; P5 narrows it
-# to the load balancer / ingress controller.
+# Management is scoped to Prometheus. The webhook port has no source restriction here;
+# limiting it to the load balancer / ingress controller is not done.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
