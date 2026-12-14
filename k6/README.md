@@ -17,3 +17,12 @@ k6 run -e RATE=5 -e DURATION=30s k6/webhook-load.js        # smoke
 
 Each run writes expected counts to `k6/results/<runId>.json` (not committed). A pass here covers HTTP
 acceptance only; publish and consumption are verified separately. Local latency is not a performance claim.
+
+## Verify a run
+
+```bash
+k6/verify-run.sh k6/results/<runId>.json
+```
+
+Checks that accepted events are `PUBLISHED`, processed by detection and fully consumed, with no alerts and empty DLTs.
+It exits non-zero on any failure. Local compose only; DLT topics must be empty before the run.
