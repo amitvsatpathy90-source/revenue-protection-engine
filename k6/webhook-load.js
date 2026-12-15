@@ -122,5 +122,7 @@ export function handleSummary(data) {
         latencyMs: data.metrics.http_req_duration.values,
     };
     const json = `${JSON.stringify(result, null, 2)}\n`;
-    return {stdout: json, [`k6/results/${result.runId}.json`]: json};
+
+    // Compact on stdout (one log line); pretty file for local runs.
+    return {stdout: `${JSON.stringify(result)}\n`, [`k6/results/${result.runId}.json`]: json};
 }
