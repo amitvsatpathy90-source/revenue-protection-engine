@@ -13,6 +13,7 @@ const SECRET = __ENV.WEBHOOK_SECRET;
 const RATE = Number(__ENV.RATE || 20);              // unique events per second
 const DURATION = __ENV.DURATION || '1m';
 const ACCOUNTS = Number(__ENV.ACCOUNTS || 200);
+const WRITE_RESULT_FILE = __ENV.WRITE_RESULT_FILE !== 'false';   // false on Fargate: no results dir
 const RESEND_EVERY = 20;                            // 1 in 20 = 5% resends
 
 // Velocity rule alerts above 100 events/account/60s; keep headroom.
@@ -33,7 +34,7 @@ export const options = {
             rate: RATE,
             timeUnit: '1s',
             duration: DURATION,
-            preAllocatedVUs: Math.max(10, RATE),
+            preAllocatedVUs: Math.max(10, RATE * 3),      // covers a 3s stall without mid-test VU init
             maxVUs: Math.max(50, RATE * 5),               // covers a 5s response time
         },
     },
@@ -118,11 +119,15 @@ export function handleSummary(data) {
         acceptedUnique: count('webhook_accepted_unique'),
         acceptedResends: count('webhook_accepted_resends'),
         droppedIterations: count('dropped_iterations'),
+        iterations: count('iterations'),
+        requests: count('http_reqs'),
         failedRate: data.metrics.http_req_failed.values.rate,
         latencyMs: data.metrics.http_req_duration.values,
     };
     const json = `${JSON.stringify(result, null, 2)}\n`;
 
-    // Compact on stdout (one log line); pretty file for local runs.
-    return {stdout: `${JSON.stringify(result)}\n`, [`k6/results/${result.runId}.json`]: json};
+    // Compact on stdout (one log line); pretty file only when enabled.
+    const out = {stdout: `${JSON.stringify(result)}\n`};
+    if (WRITE_RESULT_FILE) out[`k6/results/${result.runId}.json`] = json;
+    return out;
 }
