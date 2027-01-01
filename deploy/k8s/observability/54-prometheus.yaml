@@ -19,6 +19,7 @@ data:
     rule_files:
       - /etc/prometheus/dlt.rules.yml
       - /etc/prometheus/redis.rules.yml
+      - /etc/prometheus/triage.rules.yml
 
     scrape_configs:
       # /actuator/prometheus is OAuth2-gated: hasAuthority("SCOPE_metrics:scrape") (ADR-19,
@@ -162,6 +163,85 @@ data:
                 rpe.redis.*memory gauges have not refreshed for >10m (frozen at their last value;
                 a low reading does NOT mean memory is fine). Fix the poll before trusting
                 RpeRedisMemoryHigh.
+  triage.rules.yml: |
+    # Advisory triage alerts (ADR-15). Lab thresholds; calibrate on real traffic.
+    groups:
+      - name: rpe-triage
+        rules:
+          # Rate of change, not level: LLM-absent mode is a supported steady state
+          - alert: RpeTriageLlmFallbackRising
+            expr: |
+              (
+                  sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[10m]))
+                  / clamp_min(sum(increase(triage_verdicts_total{triage_status=~"LLM_TRIAGED|DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[10m])), 1)
+                -
+                  (sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[6h] offset 10m))
+                  / clamp_min(sum(increase(triage_verdicts_total{triage_status=~"LLM_TRIAGED|DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[6h] offset 10m)), 1) or vector(0))
+              ) > 0.2
+              and sum(increase(triage_verdicts_total{triage_status=~"LLM_TRIAGED|DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[10m])) >= 5
+            for: 5m
+            labels:
+              severity: warning
+              area: triage
+            annotations:
+              summary: "LLM triage fallback share is rising"
+              description: "Check llm circuit breaker state and triage_llm_latency_seconds."
+
+          - alert: RpeTriageSweepRecovery
+            expr: sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="stale-pending-sweep"}[10m])) > 0
+            for: 0m
+            labels:
+              severity: warning
+              area: triage
+            annotations:
+              summary: "Stale triage rows recovered by the sweep"
+              description: "Check triage restarts, OOM kills and publish errors."
+
+          - alert: RpeTriagePublishFailing
+            expr: sum(increase(triage_verdicts_total{triage_status="PUBLISH_FAILED"}[10m])) > 0
+            for: 0m
+            labels:
+              severity: warning
+              area: triage
+            annotations:
+              summary: "Triage verdict publish or mark is failing"
+              description: "Rows stay PENDING_TRIAGE. Check Kafka and Postgres."
+
+          # Sweep runs every 60s: three misses in 10m is not a blip
+          - alert: RpeTriageSweepFailing
+            expr: max by (instance) (increase(triage_sweep_failures_total[10m])) > 2
+            for: 0m
+            labels:
+              severity: warning
+              area: triage
+            annotations:
+              summary: "Stale-row sweep is failing"
+              description: "Stale rows are not being recovered. Check Postgres."
+
+          # Catches a hung sweep or stopped scheduler, which raise no exception
+          - alert: RpeTriageSweepStale
+            expr: time() - max by (instance) (triage_sweep_last_success_seconds) > 300
+            for: 0m
+            labels:
+              severity: warning
+              area: triage
+            annotations:
+              summary: "Stale-row sweep has not completed recently"
+              description: "No successful sweep for 5m. Take a thread dump and check Postgres."
+    
+          # Level, not delta: catch-all share should stay near zero
+          - alert: RpeTriageCatchAllShareHigh
+            expr: |
+              sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason=~"unexpected|other"}[30m]))
+                / clamp_min(sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[30m])), 1) > 0.2
+              and sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[30m])) >= 10
+            for: 5m
+            labels:
+              severity: warning
+              area: triage
+            annotations:
+              summary: "Unclassified share of triage fallbacks is high"
+              description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
 ---
 apiVersion: apps/v1
 kind: Deployment

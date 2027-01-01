@@ -47,6 +47,7 @@ public class TriageService {
     private final TriagedVerdictPublisher publisher;
     private final ObjectMapper objectMapper;
     private final MeterRegistry meterRegistry;
+    private final TriageVerdictMetrics verdictMetrics;
     private final TriageProperties props;
     private final RagRetrievalClient ragRetrievalClient;
     private final LlmResilience llmResilience;
@@ -67,6 +68,7 @@ public class TriageService {
         this.publisher = publisher;
         this.objectMapper = objectMapper;
         this.meterRegistry = meterRegistry;
+        this.verdictMetrics = new TriageVerdictMetrics(meterRegistry);
         this.props = props;
         this.ragRetrievalClient = ragRetrievalClient;
         this.llmResilience = llmResilience;
@@ -116,15 +118,14 @@ public class TriageService {
                     verdict.severity().name(),
                     objectMapper.writeValueAsString(verdict),
                     verdict.promptVersion());
-            meterRegistry.counter("triage.verdicts", "triage_status", verdict.triageStatus())
-                    .increment();
+            verdictMetrics.record(verdict.triageStatus(), verdict.degradedReason());
             log.info("Triaged alertId={} status={} severity={} rounds={}",
                     alert.alertId(), verdict.triageStatus(), verdict.severity(), verdict.toolRounds());
         } catch (Exception e) {
             // Row stays PENDING_TRIAGE — sweep emits a degraded verdict later.
             // Offset is still committed: the inbox row prevents duplicate LLM spend
             // on redelivery, and the sweep guarantees a verdict is eventually emitted.
-            meterRegistry.counter("triage.verdicts", "triage_status", "PUBLISH_FAILED").increment();
+            verdictMetrics.record(TriageVerdictMetrics.PUBLISH_FAILED, verdict.degradedReason());
             log.error("Verdict publish/mark failed alertId={} — left PENDING_TRIAGE for sweep",
                     alert.alertId(), e);
         }

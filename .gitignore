@@ -74,6 +74,7 @@ $RECYCLE.BIN/
 # --- dir (rules + local settings) + the CLAUDE.md context file. ---
 .claude/
 CLAUDE.md
+.junie/
 
 # --- Local data-volume dirs (compose-mounted persistence) ---
 data/
