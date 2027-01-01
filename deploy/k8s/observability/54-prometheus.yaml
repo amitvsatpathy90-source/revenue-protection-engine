@@ -234,7 +234,7 @@ data:
             expr: |
               sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason=~"unexpected|other"}[30m]))
                 / clamp_min(sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[30m])), 1) > 0.2
-              and sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason=~"stale-pending-sweep"}[30m])) >= 10
+              and sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[30m])) >= 10
             for: 5m
             labels:
               severity: warning
