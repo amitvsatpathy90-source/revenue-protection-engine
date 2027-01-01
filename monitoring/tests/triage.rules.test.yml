@@ -1,0 +1,233 @@
+rule_files:
+  - ../rules/triage.rules.yml
+evaluation_interval: 1m
+tests:
+  # spike after a healthy baseline fires
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="LLM_TRIAGED",reason="none"}'
+        values: '0+2x60 120x20'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="timeout"}'
+        values: '0x60 2+2x19'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: RpeTriageLlmFallbackRising
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+            exp_annotations:
+              summary: "LLM triage fallback share is rising"
+              description: "Check llm circuit breaker state and triage_llm_latency_seconds."
+  # steady LLM-absent mode stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+        values: '0+2x480'
+    alert_rule_test:
+      - eval_time: 450m
+        alertname: RpeTriageLlmFallbackRising
+        exp_alerts: []
+  # low volume stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="LLM_TRIAGED",reason="none"}'
+        values: '0x80'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="timeout"}'
+        values: '0x60 0 0 0 0 0 1x15'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: RpeTriageLlmFallbackRising
+        exp_alerts: []
+  # sweep recoveries do not count as LLM failures
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="LLM_TRIAGED",reason="none"}'
+        values: '0+2x80'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="stale-pending-sweep"}'
+        values: '0x60 5+5x19'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: RpeTriageLlmFallbackRising
+        exp_alerts: []
+  # single sweep recovery fires
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="stale-pending-sweep"}'
+        values: '0x5 1x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: RpeTriageSweepRecovery
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+            exp_annotations:
+              summary: "Stale triage rows recovered by the sweep"
+              description: "Check triage restarts, OOM kills and publish errors."
+  # no recovery stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="stale-pending-sweep"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: RpeTriageSweepRecovery
+        exp_alerts: []
+  # publish failure fires
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="PUBLISH_FAILED",reason="none"}'
+        values: '0x5 1x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: RpeTriagePublishFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+            exp_annotations:
+              summary: "Triage verdict publish or mark is failing"
+              description: "Rows stay PENDING_TRIAGE. Check Kafka and Postgres."
+  # repeated sweep failures fire
+  - interval: 1m
+    input_series:
+      - series: 'triage_sweep_failures_total{instance="a"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RpeTriageSweepFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+              instance: a
+            exp_annotations:
+              summary: "Stale-row sweep is failing"
+              description: "Stale rows are not being recovered. Check Postgres."
+  # one sweep blip stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_sweep_failures_total{instance="a"}'
+        values: '0x5 1x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RpeTriageSweepFailing
+        exp_alerts: []
+  # hung sweep fires
+  - interval: 1m
+    input_series:
+      - series: 'triage_sweep_last_success_seconds{instance="a"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RpeTriageSweepStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+              instance: a
+            exp_annotations:
+              summary: "Stale-row sweep has not completed recently"
+              description: "No sweep invocation has returned normally in 5m. Check the scheduler and Postgres; capture a thread dump if a sweep appears hung."
+  # healthy sweep stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_sweep_last_success_seconds{instance="a"}'
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RpeTriageSweepStale
+        exp_alerts: []
+
+  # catch-all share high while fallback rate is flat
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+        values: '0+14x60'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+        values: '0+6x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+            exp_annotations:
+              summary: "Unclassified share of triage fallbacks is high"
+              description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
+      - eval_time: 45m
+        alertname: RpeTriageLlmFallbackRising
+        exp_alerts: []
+
+  # small catch-all share stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+        values: '0+19x60'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts: []
+
+  # below the volume floor stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="other"}'
+        values: '0x30 2x30'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts: []
+
+    # 3 of 3 is below the total-volume floor
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+        values: '0x30 3x30'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts: [ ]
+
+  # 4 of 12 clears the floor and fires
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+        values: '0x30 8x30'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+        values: '0x30 4x30'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+            exp_annotations:
+              summary: "Unclassified share of triage fallbacks is high"
+              description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
+
+  # old spike ages out of the 30m window
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+        values: '0+1x90'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+        values: '0+1x20 20x70'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+            exp_annotations:
+              summary: "Unclassified share of triage fallbacks is high"
+              description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
+      - eval_time: 60m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts: [ ]

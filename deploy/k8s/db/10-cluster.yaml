@@ -64,3 +64,8 @@ spec:
         login: true
         passwordSecret:
           name: rpe-triage-db
+      - name: ingest_role
+        ensure: present
+        login: true
+        passwordSecret:
+          name: rpe-ingest-db

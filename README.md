@@ -8,19 +8,29 @@ Synthetic payment-event stream → rule-based anomaly detection → Kafka alerts
 
 ## What this is
 
-A four-service payment anomaly detection pipeline (detection, relay, alert
-actioning, advisory triage). Detection preserves per-account ordering and
-evaluates velocity, z-score, geo-proximity and deduplication in one atomic
-Redis Lua gate, then publishes through a PostgreSQL outbox with at-least-once
-delivery and deterministic UUIDv5 alert IDs. Spring AI triage is advisory-only
-and off the detection and alert hot path.
+A four-service payment anomaly detection pipeline (detection, relay, alert actioning, advisory triage). Detection
+preserves per-account ordering and evaluates velocity, z-score, geo-proximity and deduplication in one atomic Redis Lua
+gate, then publishes through a PostgreSQL outbox with at-least-once delivery and deterministic UUIDv5 alert IDs. Spring
+AI triage is advisory-only and off the detection and alert hot path.
 
 ## Architecture
 
-Four independently deployable services (ADR-17). The diagram below shows the hot path and
+Four independently deployable detection-pipeline services (ADR-17) plus the public ingest edge,
+`rpe-ingest-service` (ADR-33). The diagram below shows the ingest edge, the hot path and
 the advisory triage path. Service boundaries are marked `── [SERVICE BOUNDARY] ──`.
 
 ```
+Razorpay webhook  POST /webhooks/razorpay  (HMAC-SHA256 over raw body)
+         │
+         ▼
+┌──────────────────────── rpe-ingest-service ──────────────────────────────────┐
+│  WebhookController → verify signature → Postgres inbox INSERT → 2xx (ADR-33) │
+│  InboxPoller (platform thread, advisory lock) → Kafka producer (acks=all)    │
+│     key = accountId; at-least-once, best-effort order; synthetic geo         │
+│  [HTTP surface: Spring MVC on port 8084]                                     │
+└──────────────────────────────────────────────────────────────────────────────┘
+         │
+         ▼
 payment.events (Kafka topic, 12 partitions)
          │
          ▼
@@ -90,16 +100,24 @@ payment.alerts (Kafka topic, 3 partitions)  ← at-least-once; consumers dedupe 
 
 ### Service Topology (ADR-17)
 
-Four independently deployable services. Each builds via `mvn -f <svc>/pom.xml verify`. No root pom aggregates them.
+Four independently deployable detection-pipeline services, plus the ingest edge (ADR-33). Each builds via
+`mvn -f <svc>/pom.xml verify`. No root pom aggregates them.
 
-| Service                                       | Bounded context                                                                                  | Sole writer of                                                                                                                         | Kafka                                                                                       |
-|-----------------------------------------------|--------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
-| `rpe-detection-service`                       | Ingest + atomic detect + persist alert-intent (+ HTTP/actuator)                                  | all Redis keys; `outbox` rows                                                                                                          | consumes `payment.events` → `payment.events.DLT`                                            |
-| `rpe-relay-service`                           | At-least-once outbox→topic delivery (exactly-once realized at the consumer via `alert_id` dedup) | `outbox` status transitions only                                                                                                       | produces `payment.alerts`                                                                   |
-| `rpe-alert-service`                           | Idempotent alert actioning                                                                       | `processed_alerts`                                                                                                                     | consumes `payment.alerts` → `payment.alerts.DLT`                                            |
-| `rpe-triage-agent`                            | Advisory LLM enrichment (Spring AI, ADR-15) + RAG grounding (pgvector, ADR-30)                   | `triaged_alerts`, `triage_rag_corpus`                                                                                                  | consumes `payment.alerts` → `payment.alerts.triaged` → `payment.alerts.triage.DLT` (ADR-18) |
-| RAG corpus is hand-authored and static        | No automatic ingestion; a stale corpus silently returns outdated behavioral context              | Behavioral-only content (no thresholds) bounds the blast radius of staleness; `rag.corpus.last_ingested_at` gauge signals age (ADR-30) |
-| RAG retrieval failure degrades narrative only | Retrieval CB-open never blocks or delays the LLM call (embedding boundary is dormant on v1)      | Independent R4j boundaries per ADR-29; `rag_context_used=false` on any failure path (ADR-30)                                           |
+| Service                 | Bounded context                                                                                                                             | Sole writer of                        | Kafka                                                                                          |
+|-------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------|------------------------------------------------------------------------------------------------|
+| `rpe-detection-service` | Ingest + atomic detect + persist alert-intent (+ HTTP/actuator)                                                                             | all Redis keys; `outbox` rows         | in: `payment.events`; DLT: `payment.events.DLT`                                                |
+| `rpe-relay-service`     | At-least-once outbox→topic delivery (exactly-once realized at the consumer via `alert_id` dedup)                                            | `outbox` status transitions only      | out: `payment.alerts`                                                                          |
+| `rpe-alert-service`     | Idempotent alert actioning                                                                                                                  | `processed_alerts`                    | in: `payment.alerts`; DLT: `payment.alerts.DLT`                                                |
+| `rpe-triage-agent`      | Advisory LLM enrichment (Spring AI, ADR-15) + RAG grounding (pgvector, ADR-30)                                                              | `triaged_alerts`, `triage_rag_corpus` | in: `payment.alerts`; out: `payment.alerts.triaged`; DLT: `payment.alerts.triage.DLT` (ADR-18) |
+| `rpe-ingest-service`    | Public webhook edge: signature check, durable inbox, publish to `payment.events` (ADR-33; outside the four-service detection decomposition) | `ingest.inbox`                        | out: `payment.events`                                                                          |
+
+### RAG Constraints (ADR-29 / ADR-30)
+
+- **Corpus lifecycle:** `triage_rag_corpus` is static and hand-authored, with no automatic ingestion. It holds
+  behavioral
+  context, not thresholds, so stale content cannot alter detection. `rag.corpus.last_ingested_at` shows corpus age.
+- **Retrieval failure:** RAG is advisory. A failure or open breaker must not block or delay the LLM call, and sets
+  `rag_context_used=false`. Resilience4j boundaries follow ADR-29; the embedding boundary is dormant in v1.
 
 The detection core (`rpe-detection-service`) is **never split**: the atomic Lua gate, per-account lane, and all
 `Detector`s are one indivisible service (ADR-17 non-goal #1). New detection rules are new `Detector`s inside that
@@ -109,19 +127,21 @@ Canonical container topology: `docker compose --env-file .env -f deploy/docker-c
 
 ### Runtime Surface Split
 
-| Component                         | Service       | Runtime Model                  | Reason                                                                           |
-|-----------------------------------|---------------|--------------------------------|----------------------------------------------------------------------------------|
-| HTTP / actuator                   | detection     | WebFlux (Netty)                | Zero threads parked on HTTP I/O                                                  |
-| Kafka consumer (`@KafkaListener`) | detection     | Virtual threads                | Blocking poll loop                                                               |
-| Per-account lane executor         | detection     | Virtual threads                | Single-threaded per account; ordering + atomicity                                |
-| Redis Lua gate                    | detection     | Reactive Lettuce               | Truly non-blocking; no thread parks                                              |
-| Outbox batch writer               | detection     | Dedicated platform-thread pool | PgJDBC `synchronized` pins VTs                                                   |
-| Relay loop                        | relay         | Virtual thread                 | Background, not HTTP-bound                                                       |
-| Relay Kafka producer              | relay         | Virtual thread                 | Serialised per instance                                                          |
-| Alert consumer                    | alert-service | Virtual threads                | Blocking consumer model                                                          |
-| Triage consumer + LLM call        | triage-agent  | Virtual threads; R4j-wrapped   | Blocking HTTP; bounded by TimeLimiter + Bulkhead                                 |
-| RAG embedding call                | triage-agent  | Virtual thread; R4j-wrapped    | Dormant on v1 (ADR-30 D3); own boundary, never shares a CB with chat (ADR-29/30) |
-| RAG retrieval query               | triage-agent  | Dedicated platform-thread pool | v1: exact `rule_name` lookup via JDBC; same JVM-pin constraint as any JDBC call  |
+| Component                         | Service       | Runtime Model                                    | Reason                                                                           |
+|-----------------------------------|---------------|--------------------------------------------------|----------------------------------------------------------------------------------|
+| HTTP / actuator                   | detection     | WebFlux (Netty)                                  | Zero threads parked on HTTP I/O                                                  |
+| Kafka consumer (`@KafkaListener`) | detection     | Virtual threads                                  | Blocking poll loop                                                               |
+| Per-account lane executor         | detection     | Virtual threads                                  | Single-threaded per account; ordering + atomicity                                |
+| Redis Lua gate                    | detection     | Reactive Lettuce                                 | Truly non-blocking; no thread parks                                              |
+| Outbox batch writer               | detection     | Dedicated platform-thread pool                   | PgJDBC `synchronized` pins VTs                                                   |
+| Relay loop                        | relay         | Virtual thread                                   | Background, not HTTP-bound                                                       |
+| Relay Kafka producer              | relay         | Virtual thread                                   | Serialised per instance                                                          |
+| Alert consumer                    | alert-service | Virtual threads                                  | Blocking consumer model                                                          |
+| Webhook HTTP + inbox insert       | ingest        | Spring MVC; Tomcat platform threads              | Blocking JDBC stays off virtual threads (ADR-01, ADR-33)                         |
+| Inbox poller + Kafka producer     | ingest        | Dedicated platform thread `rpe-ingest-publisher` | JDBC + advisory lock; PgJDBC pins VTs (ADR-01/22)                                |
+| Triage consumer + LLM call        | triage-agent  | Virtual threads; R4j-wrapped                     | Blocking HTTP; bounded by TimeLimiter + Bulkhead                                 |
+| RAG embedding call                | triage-agent  | Virtual thread; R4j-wrapped                      | Dormant on v1 (ADR-30 D3); own boundary, never shares a CB with chat (ADR-29/30) |
+| RAG retrieval query               | triage-agent  | Dedicated platform-thread pool                   | v1: exact `rule_name` lookup via JDBC; same JVM-pin constraint as any JDBC call  |
 
 ### Data Durability Layers
 
@@ -130,7 +150,7 @@ Canonical container topology: `docker compose --env-file .env -f deploy/docker-c
 | Event dedup           | Best-effort            | 1s AOF window on hard crash; replay safe via deterministic alert_id                                                             |
 | Alert intent (outbox) | Best-effort            | Up to 50ms batch flush window on app crash                                                                                      |
 | Alert delivery        | At-least-once on topic | Kafka transactional producer; a relay crash between tx-commit and status UPDATE re-sends — every consumer dedupes on `alert_id` |
-| Alert actioning       | Effectively-once           | UUIDv5 alert_id + processed_alerts ON CONFLICT DO NOTHING                                                                       |
+| Alert actioning       | Effectively-once       | UUIDv5 alert_id + processed_alerts ON CONFLICT DO NOTHING                                                                       |
 
 ---
 
@@ -142,8 +162,7 @@ Canonical container topology: `docker compose --env-file .env -f deploy/docker-c
   `payment.events.DLT`, `payment.alerts.DLT`, `payment.alerts.triage.DLT` (ADR-18)
 - **Redis 7.2.5** — ALL hot-path state (velocity, z-score, geo, dedup) via atomic Lua gate
     - AOF: `appendonly yes`, `appendfsync everysec`, `maxmemory 96mb`, `volatile-lru`
-- **PostgreSQL 16.3** (pgvector) — outbox + processed_alerts + triage_rag_corpus (ADR-30; alert boundary only, ~1% of
-  events)
+- **PostgreSQL 16.3** (pgvector) — outbox + processed_alerts + triage_rag_corpus (ADR-30; alert boundary, ~1% of events)
 - **Resilience4j** — CircuitBreaker + Bulkhead per outbound boundary
 - **Micrometer → Prometheus → Grafana** — observability
 
@@ -151,14 +170,21 @@ Canonical container topology: `docker compose --env-file .env -f deploy/docker-c
 
 ## Quick Start
 
+### Setup
+
 ```bash
 # 1. Copy env template and FILL IN values — secrets have no checked-in defaults.
 #    docker compose and the app both fail fast if POSTGRES_PASSWORD / DB_PASSWORD /
 #    GRAFANA_PASSWORD / SPRING_AI_OPENAI_API_KEY are unset (security rule: secrets via environment only).
 cp .env.example .env
 
-# 2. Generate RSA keypairs and static JWKS for local Actuator auth (ADR-19)
+# 2. Generate RSA keypairs and static JWKS for local Actuator auth (ADR-19).
+#    Idempotent: existing keys are preserved.
 bash deploy/oauth/generate-jwks.sh
+
+#    Optional — force key rotation (invalidates tokens signed with the old key).
+#    Restart JWT-validating services and regenerate tokens after rotation.
+FORCE=1 bash deploy/oauth/generate-jwks.sh
 
 # 3. Mint a 30-day bearer token for Prometheus metrics scraping and update .env
 TOKEN=$(bash deploy/oauth/mint-jwt.sh --ttl 2592000)
@@ -166,42 +192,77 @@ sed -i '' "s/^RPE_PROM_SCRAPE_TOKEN=.*/RPE_PROM_SCRAPE_TOKEN=$TOKEN/" .env
 
 # 4. Export .env into the current shell ONCE
 export $(grep -v '^#' .env | xargs)
+```
 
+### Run
+
+Pick one path.
+
+**Containers (canonical)**
+
+```bash
+# 5b. CANONICAL five-service topology (ADR-17 Stage 5 + ingest, ADR-33 — all services as containers).
+#     rpe-ingest-service (8084) is included; step 6 is the host-run alternative.
+docker compose -f deploy/docker-compose.services.yml up -d
+```
+
+**Host-run (development)**
+
+```bash
 # 5a. All-in-one DEV convenience (infra + detection-on-host via mvn + triage profile):
 docker compose up -d
 
-# 5b. CANONICAL four-service topology (ADR-17 Stage 5 — all services as containers):
-docker compose -f deploy/docker-compose.services.yml up -d
-
-# 6. Run services individually. Each service is its own module (ADR-17); the
-#    repo root has no pom, so target a service pom with -f. Spring does not
-#    read .env natively — this relies on the export from step 2 above.
-#    This comes after step 5a above.
+# 6. Run services individually. Each service is its own module (ADR-17).
+#    Spring does not read .env natively, so export it in step 4 first.
+#    Use the service-specific JDBC URL to resolve unqualified SQL correctly.
+#    Run step 5a first; use one terminal per service.
+DB_URL="$DB_URL_DETECTION" \
 mvn -f rpe-detection-service/pom.xml spring-boot:run   # port 8080
-mvn -f rpe-relay-service/pom.xml spring-boot:run        # port 8082
+
+DB_URL="$DB_URL_RELAY" \
+mvn -f rpe-relay-service/pom.xml spring-boot:run       # port 8082
+
+DB_URL="$DB_URL_ALERT" \
 mvn -f rpe-alert-service/pom.xml spring-boot:run        # port 8083
+
+DB_URL="$DB_URL_TRIAGE" \
 mvn -f rpe-triage-agent/pom.xml spring-boot:run         # port 8081
 
-# 7. (dev mode — BlockHound + VT pinning trace, detection service)
+# Webhook edge (ADR-33): needs Postgres + Kafka up; RAZORPAY_WEBHOOK_SECRET comes from .env (step 4).
+DB_URL="$DB_URL_INGEST" \
+mvn -f rpe-ingest-service/pom.xml spring-boot:run       # port 8084
+
+# 7. Dev mode — BlockHound + VT pinning trace, detection service
+DB_URL="$DB_URL_DETECTION" \
 mvn -f rpe-detection-service/pom.xml spring-boot:run \
   -Dspring-boot.run.profiles=dev \
   -Dspring-boot.run.arguments="--rpe.dev.blockhound.enabled=true --rpe.dev.reactor-debug-agent=true" \
   -Dspring-boot.run.jvmArguments="-XX:+AllowRedefinitionToAddDeleteMethods -Djdk.tracePinnedThreads=full"
+```
 
+### Verify
+
+```bash
 # Inspect alerts on payment.alerts topic
 kafka-console-consumer --bootstrap-server localhost:19092 \
   --topic payment.alerts --from-beginning
 
 # Relay health: pending count + oldest row age
-psql $DB_URL -c \
-  "SELECT count(*), max(now()-created_at) AS oldest FROM outbox WHERE status='PENDING';"
+PGPASSWORD="$DB_PASSWORD" psql \
+  -h localhost \
+  -U "$DB_USER" \
+  -d rpe \
+  -c "SELECT count(*),
+             max(now()-created_at) AS oldest
+      FROM detection.outbox
+      WHERE status='PENDING';"
 
 # Lettuce pool metrics
-curl -s -H "Authorization: Bearer $RPE_SCRAPE_JWT" \
+curl -s -H "Authorization: Bearer $RPE_PROM_SCRAPE_TOKEN" \
   http://localhost:8080/actuator/prometheus | grep lettuce.pool
 
 # LISTEN/NOTIFY health
-curl -s -H "Authorization: Bearer $RPE_SCRAPE_JWT" \
+curl -s -H "Authorization: Bearer $RPE_PROM_SCRAPE_TOKEN" \
   http://localhost:8080/actuator/health | python3 -m json.tool | grep -A3 relayListener
 
 # The only endpoint reachable without a token (k8s probe):
@@ -213,6 +274,51 @@ open http://localhost:9090
 # Grafana (admin / value from .env GRAFANA_PASSWORD)
 open http://localhost:3000
 ```
+
+---
+
+## Smoke Test
+
+Run after Quick Start steps 1–3 and 5b (`up -d --build`). Postman equivalents: `postman/rpe-ingest.json`
+(webhook folder works against compose; the management folder needs 9084 reachable, which compose deliberately
+does not publish).
+
+```bash
+# 0. Helper. Define it again in every new shell (`dc` is also an unrelated calculator binary).
+dc() { docker compose --env-file .env -f deploy/docker-compose.services.yml "$@"; }
+dc ps --format 'table {{.Service}}\t{{.Status}}'          # expect every service (healthy)
+
+# 1. Ingest management boundary (ADR-19). 9084 is unpublished, so exec into the container.
+TOKEN=$(bash deploy/oauth/mint-jwt.sh)
+m() { dc exec -T rpe-ingest-service wget -S -O /dev/null "$@" 2>&1 | grep -E 'HTTP/|ERROR'; }
+for p in prometheus health health/readiness env; do echo "== $p (no token)"; m http://localhost:9084/actuator/$p; done
+m --header "Authorization: Bearer $TOKEN" http://localhost:9084/actuator/prometheus
+#    expect: 401, 401, 200 (readiness is public), 401, then 200 with a valid token
+
+# 2. Webhook port from the host (8084 serves only the webhook; everything else is denied)
+for u in localhost:8084/webhooks/razorpay localhost:8084/nothing localhost:8084/actuator/prometheus; do
+  printf '%s -> ' "$u"; curl -s -o /dev/null -w '%{http_code}\n' "http://$u"; done
+#    expect: 405 (wrong method), 403 (unknown path), 401 (no token)
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' \
+  http://localhost:8084/webhooks/razorpay                              # expect 401 (HMAC check)
+head -c 70000 /dev/zero | tr '\0' 'a' | curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  -H 'Content-Type: application/json' --data-binary @- http://localhost:8084/webhooks/razorpay   # expect 413
+
+# 3. Pipeline: produce, then assert. The e2e event ids are fixed, so clear earlier ingest rows before a re-run:
+#    DELETE FROM ingest.inbox WHERE event_id LIKE 'evt_e2e_ingest_%';   (psql / DBeaver, database rpe)
+export COMPOSE_FILE="$PWD/deploy/docker-compose.services.yml" COMPOSE_ENV_FILES="$PWD/.env"
+NON_INTERACTIVE=1 INGEST=1 bash synthetic-e2e/run_e2e.sh
+INGEST=1 bash synthetic-e2e/assert_e2e.sh                              # expect: T0 RESULT: PASS=18 FAIL=0
+unset COMPOSE_FILE COMPOSE_ENV_FILES
+
+# 4. Metrics: http://localhost:9090/targets shows all five jobs UP. In http://localhost:9090/graph:
+#    rpe_ingest_inbox_published_total (>= 1 after step 3), rpe_ingest_inbox_pending (0),
+#    rpe_ingest_inbox_pending_oldest_age_seconds (0), rpe_ingest_publish_failures_total{reason="kafka"|"timeout"} (0)
+```
+
+Not covered here: end-to-end trace stitching (webhook → inbox → `payment.events` → detection, ADR-25) needs an OTLP
+backend, which compose does not run. Check `SELECT traceparent FROM ingest.inbox ORDER BY id DESC LIMIT 5;` for
+stored contexts; spans themselves are a k8s-only check.
 
 ---
 
@@ -276,7 +382,7 @@ marked seen and Kafka redelivers safely. Dedup-first = silent permanent event lo
 
 ## Circuit Breaker Fallback (Redis unavailability)
 
-**C+D hybrid — DLT is never used for Redis unavailability (ADR-02).**
+**DLT is never used for Redis unavailability (ADR-02).**
 
 Payment events are unique and unrepeatable. Routing to DLT on a Redis outage permanently
 removes events from the detection pipeline.
@@ -291,13 +397,13 @@ DRAINING  → [buffer empty]  → NORMAL     (consumer resumed)
 Buffer sizing: `event_rate_per_sec × cb_wait_duration_sec × 1.5`.
 Default: `rpe.resilience.redis.buffer-size=500`.
 
-Buffer is heap-resident; not persisted across restarts. Buffer loss on crash =
-uncommitted offsets redelivered by Kafka on restart. Not data loss — but only because
-`asyncAcks=true` holds the committed watermark at the un-acked gap (ADR-26); without it, an
-out-of-order lane ack could advance the watermark past a buffered event and lose it silently.
-The `redis` breaker also runs with `automaticTransitionFromOpenToHalfOpenEnabled: true` — without
-it, the traffic-stopping fallback and R4j's call-triggered OPEN→HALF_OPEN transition wait on each
-other forever, wedging detection permanently even after Redis recovers (ADR-26).
+The buffer is heap-resident and not persisted. After a crash, Kafka redelivers the uncommitted offsets. Two settings
+make this safe (ADR-26):
+
+- `asyncAcks=true` holds the committed watermark at the un-acked gap. Without it, an out-of-order lane ack could move
+  past a buffered event and lose it silently.
+- `automaticTransitionFromOpenToHalfOpenEnabled: true` on the `redis` breaker. Without it, the paused consumer never
+  triggers OPEN→HALF_OPEN, and detection stays wedged after Redis recovers.
 
 ---
 
@@ -334,32 +440,35 @@ missed detections; stats accuracy preserved.
 
 ## Known Limitations
 
-| Limitation                                                                  | Impact                                                                                                                                                                                                                                                                                                                                                                                                                                         | Compensating control                                                                                                                                                         |
-|-----------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Redis best-effort event dedup (1s AOF crash window)                         | Replay within window may re-process                                                                                                                                                                                                                                                                                                                                                                                                            | Deterministic UUIDv5 alert_id + processed_alerts ON CONFLICT (ADR-13)                                                                                                        |
-| 50ms alert-intent loss window on app crash                                  | Alert intents in last batch not flushed                                                                                                                                                                                                                                                                                                                                                                                                        | Table survives intact; relay re-picks on restart (ADR-12)                                                                                                                    |
-| Welford/geo bounded replay drift                                            | Non-idempotent on replay past 300s TTL                                                                                                                                                                                                                                                                                                                                                                                                         | Bounded, self-healing on subsequent events (ADR-09)                                                                                                                          |
-| Welford M2 precision cap at 10,000 effective samples                        | History older than ~10k events phased out                                                                                                                                                                                                                                                                                                                                                                                                      | Desirable for fraud detection accuracy (ADR-08)                                                                                                                              |
-| Hot-account partition saturation                                            | Single high-frequency account owns one partition/lane                                                                                                                                                                                                                                                                                                                                                                                          | Rate limiting caps throughput; composite key + geo-exempt is the production scale-out path (ADR-04)                                                                          |
-| Rate limit degrades to per-instance under Redis trouble                     | Global Redis token bucket (ADR-24) is primary; while its circuit breaker is open, falls back to per-instance Guava (`N × rate/s`) until Redis recovers                                                                                                                                                                                                                                                                                         | Bounded, self-healing; `rpe.ratelimit.degraded` signals the fallback window (ADR-24)                                                                                         |
-| Lab topology: single broker, RF=1                                           | No replication durability                                                                                                                                                                                                                                                                                                                                                                                                                      | Production: RF≥3, min.insync.replicas=2                                                                                                                                      |
-| 200ms synchronous_commit=off WAL window                                     | Hard crash may lose last 200ms of outbox writes                                                                                                                                                                                                                                                                                                                                                                                                | Remove `SET LOCAL synchronous_commit=off` for full durability (ADR-12)                                                                                                       |
-| Rebalance overlap after 5s drain timeout                                    | Brief dual-processing on partition revoke                                                                                                                                                                                                                                                                                                                                                                                                      | Dedup + deterministic IDs handle concurrency (ADR-09)                                                                                                                        |
-| Triage non-determinism                                                      | Same alert can yield a different narrative/severity on reprocess                                                                                                                                                                                                                                                                                                                                                                               | Acceptable — advisory only; inbox dedup prevents reprocess in the normal path (ADR-15)                                                                                       |
-| Triage threshold/severity calibration unvalidated                           | Synthetic data; no precision/recall claim                                                                                                                                                                                                                                                                                                                                                                                                      | Calibration requires labeled production data (ADR-15)                                                                                                                        |
-| Degraded mode loses enrichment, not alerts                                  | CB open ⇒ `DEGRADED_RULE_BASED` static severity; narrative quality drops                                                                                                                                                                                                                                                                                                                                                                       | Delivery is never gated on triage (ADR-15)                                                                                                                                   |
-| LLM spend bounded per-instance                                              | Effective global cap = N × per_instance (R4j RateLimiter)                                                                                                                                                                                                                                                                                                                                                                                      | Distributed counter is the upgrade path (ADR-15)                                                                                                                             |
-| Shared Postgres, not DB-per-service                                         | detection+relay share `outbox`; triage reads `processed_alerts`                                                                                                                                                                                                                                                                                                                                                                                | Single-writer ownership + contract-grade access; production path: per-service schema + scoped GRANTs (ADR-17 §5.2)                                                           |
-| Decomposition Stages 1–6 complete                                           | Per-service Postgres schema + scoped GRANTs, k8s topology, and cross-service tracing are built (ADR-17 §7, ADR-25)                                                                                                                                                                                                                                                                                                                             | Production hardening (mTLS, HA IdP, RF≥3) remains the documented upgrade path                                                                                                |
-| `payment.alerts.triage.DLT` requires custom `DeadLetterPublishingRecoverer` | Spring Kafka default suffix resolves to wrong owner topic; silence failure at runtime                                                                                                                                                                                                                                                                                                                                                          | Custom bean must be explicitly configured in `rpe-triage-agent`; integration test asserts zero records land on `payment.alerts.DLT` (ADR-18)                                 |
-| Actuator auth is fail-closed                                                | Every service refuses to start without `RPE_OAUTH_ISSUER`/`RPE_OAUTH_JWKS_URI` wired to an IdP/JWKS                                                                                                                                                                                                                                                                                                                                            | OAuth2 Resource Server (JWT, audience+`metrics:scrape` scope); liveness/readiness stay public + detail-free (ADR-19)                                                         |
-| Kafka transport auth is opt-in by env                                       | `RPE_KAFKA_SECURITY_PROTOCOL=PLAINTEXT` is the lab default; prod/k8s must set `SASL_SSL` + run `provision-acls.sh`                                                                                                                                                                                                                                                                                                                             | Per-service SCRAM principal + least-privilege ACLs; fail-closed once SASL_* is set (ADR-20)                                                                                  |
-| Graceful shutdown narrows the loss window, doesn't replace durability       | Coordinated drain only runs on an orderly SIGTERM; SIGKILL/OOM falls back to the pre-existing safety net                                                                                                                                                                                                                                                                                                                                       | Uncommitted offsets + Redis dedup + deterministic alert_id + `processed_alerts ON CONFLICT` (ADR-22)                                                                         |
-| DLT re-drive is a manual operator loop, not self-healing                    | A DLT fills, alerts, and is drained by a human via `deploy/kafka/dlt-redrive.sh` after the decision tree                                                                                                                                                                                                                                                                                                                                       | Loop-safe attempt-cap → `<dlt>.parked` quarantine; RPE never auto-replays (ADR-23)                                                                                           |
-| Tracing is best-effort and lab-sampled                                      | Fail-open — a down/absent collector drops spans, never blocks detection; sampling is `1.0` in lab only                                                                                                                                                                                                                                                                                                                                         | Persisted `traceparent` self-corrects on NULL (fresh trace); production must tie sampling to volume (ADR-25)                                                                 |
-| `asyncAcks` widens duplicate delivery after a failure                       | Lane-completion-order acks mean a crash replays the whole un-acked offset gap, not just one event                                                                                                                                                                                                                                                                                                                                              | Absorbed by the gate's dedup pre-check + deterministic `alert_id`; this is what makes "uncommitted offset ⇒ redelivery" structurally true rather than aspirational (ADR-26)  |
-| Re-driven `payment.events.DLT` records are dedup-blocked by construction    | Gate dedup key (step 4) is already set before Java sees the result, so detectors never re-run on re-drive                                                                                                                                                                                                                                                                                                                                      | `ALERT_UNDURABLE` outcomes reconstruct deterministically to the outbox; any other post-gate failure is fail-visible and parks for an operator, not silently dropped (ADR-26) |
-| Corpus vectors are placeholders; v1 retrieval ignores them                  | V3 seeds three rows (one per detector) with deterministic placeholder vectors (`setseed(0.42)`), not real embeddings. v1 retrieves by exact `rule_name`, so the vectors are unused; they matter only if a similarity path is enabled. `corpus_mode` still stamps the seed's vector provenance on published verdicts (undecided). V3's header comment ("embeddings NOT pre-populated") is wrong, but V3 is checksum-immutable and is not edited | Keyed lookup makes no embedding call; the dormant similarity path stays off (ADR-30)                                                                                         |
+| Limitation                                                                  | Impact                                                                                                                                                                                                                                                | Compensating control                                                                                                                         |
+|-----------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| Redis best-effort event dedup (1s AOF crash window)                         | Replay within window may re-process                                                                                                                                                                                                                   | Deterministic UUIDv5 alert_id + processed_alerts ON CONFLICT (ADR-13)                                                                        |
+| 50ms alert-intent loss window on app crash                                  | Alert intents in last batch not flushed                                                                                                                                                                                                               | Table survives intact; relay re-picks on restart (ADR-12)                                                                                    |
+| Welford/geo bounded replay drift                                            | Non-idempotent on replay past 300s TTL                                                                                                                                                                                                                | Bounded, self-healing on subsequent events (ADR-09)                                                                                          |
+| Welford M2 precision cap at 10,000 effective samples                        | History older than ~10k events phased out                                                                                                                                                                                                             | Desirable for fraud detection accuracy (ADR-08)                                                                                              |
+| Hot-account partition saturation                                            | Single high-frequency account owns one partition/lane                                                                                                                                                                                                 | Rate limiting caps throughput; composite key + geo-exempt is the production scale-out path (ADR-04)                                          |
+| Rate limit degrades to per-instance under Redis trouble                     | While the Redis limiter's breaker is open, each instance uses a local Guava limit (`N × rate/s` overall).                                                                                                                                             | Bounded, self-healing; `rpe.ratelimit.degraded` signals the fallback window (ADR-24)                                                         |
+| Lab topology: single broker, RF=1                                           | No replication durability                                                                                                                                                                                                                             | Production: RF≥3, min.insync.replicas=2                                                                                                      |
+| 200ms synchronous_commit=off WAL window                                     | Hard crash may lose last 200ms of outbox writes                                                                                                                                                                                                       | Remove `SET LOCAL synchronous_commit=off` for full durability (ADR-12)                                                                       |
+| Rebalance overlap after 5s drain timeout                                    | Brief dual-processing on partition revoke                                                                                                                                                                                                             | Dedup + deterministic IDs handle concurrency (ADR-09)                                                                                        |
+| Triage non-determinism                                                      | Same alert can yield a different narrative/severity on reprocess                                                                                                                                                                                      | Acceptable — advisory only; inbox dedup prevents reprocess in the normal path (ADR-15)                                                       |
+| Triage threshold/severity calibration unvalidated                           | Synthetic data; no precision/recall claim                                                                                                                                                                                                             | Calibration requires labeled production data (ADR-15)                                                                                        |
+| Degraded mode loses enrichment, not alerts                                  | CB open ⇒ `DEGRADED_RULE_BASED` static severity; narrative quality drops                                                                                                                                                                              | Delivery is never gated on triage (ADR-15)                                                                                                   |
+| LLM spend bounded per-instance                                              | Effective global cap = N × per_instance (R4j RateLimiter)                                                                                                                                                                                             | Distributed counter is the upgrade path (ADR-15)                                                                                             |
+| Shared Postgres, not DB-per-service                                         | detection+relay share `outbox`; triage reads `processed_alerts`                                                                                                                                                                                       | Single-writer ownership + contract-grade access; production path: per-service schema + scoped GRANTs (ADR-17 §5.2)                           |
+| Ingest ordering is best effort, delivery at-least-once                      | Receive time is not commit order; the 2s settle delay narrows but does not close the inversion window                                                                                                                                                 | Detection dedups on `eventId`; poller stops at the first failed send (ADR-33)                                                                |
+| Ingest geography is synthetic                                               | Webhooks carry no lat/lon, so geo-rule results on ingested traffic are simulated                                                                                                                                                                      | Per-account home locations from config; claims must say "synthetic geo" (ADR-33)                                                             |
+| `rpe-ingest-service` is lab-validated, not hardened                         | `health,info` are served unauthenticated on a separate management port (9084); body capped at 64KB; no rate limit or TLS yet.                                                                                                                         | Compose-only today; hardening and ALB/TLS planned before any exposure (ADR-33, ADR-19)                                                       |
+| Decomposition Stages 1–6 complete                                           | Per-service Postgres schema + scoped GRANTs, k8s topology, and cross-service tracing are built (ADR-17 §7, ADR-25)                                                                                                                                    | Production hardening (mTLS, HA IdP, RF≥3) remains the documented upgrade path                                                                |
+| `payment.alerts.triage.DLT` requires custom `DeadLetterPublishingRecoverer` | Spring Kafka default suffix resolves to wrong owner topic; silent failure at runtime                                                                                                                                                                  | Custom bean must be explicitly configured in `rpe-triage-agent`; integration test asserts zero records land on `payment.alerts.DLT` (ADR-18) |
+| Actuator auth is fail-closed                                                | Every detection-pipeline service refuses to start unless `RPE_OAUTH_ISSUER`/`RPE_OAUTH_JWKS_URI` are wired to an IdP/JWKS                                                                                                                             | OAuth2 Resource Server (JWT, audience+`metrics:scrape` scope); liveness/readiness stay public + detail-free (ADR-19)                         |
+| Kafka transport auth is opt-in by env                                       | `RPE_KAFKA_SECURITY_PROTOCOL=PLAINTEXT` is the lab default; prod/k8s must set `SASL_SSL` + run `provision-acls.sh`                                                                                                                                    | Per-service SCRAM principal + least-privilege ACLs; fail-closed once SASL_* is set (ADR-20)                                                  |
+| Graceful shutdown narrows the loss window, doesn't replace durability       | Coordinated drain only runs on an orderly SIGTERM; SIGKILL/OOM falls back to the pre-existing safety net                                                                                                                                              | Uncommitted offsets + Redis dedup + deterministic alert_id + `processed_alerts ON CONFLICT` (ADR-22)                                         |
+| DLT re-drive is a manual operator loop, not self-healing                    | A DLT fills, alerts, and is drained by a human via `deploy/kafka/dlt-redrive.sh` after the decision tree                                                                                                                                              | Loop-safe attempt-cap → `<dlt>.parked` quarantine; RPE never auto-replays (ADR-23)                                                           |
+| Tracing is best-effort and lab-sampled                                      | Fail-open — a down/absent collector drops spans, never blocks detection; sampling is `1.0` in lab only                                                                                                                                                | Persisted `traceparent` self-corrects on NULL (fresh trace); production must tie sampling to volume (ADR-25)                                 |
+| `asyncAcks` widens duplicate delivery after a failure                       | Lane-completion-order acks mean a crash replays the whole un-acked offset gap, not just one event                                                                                                                                                     | Gate dedup pre-check and deterministic `alert_id` absorb the replay (ADR-26)                                                                 |
+| Re-driven `payment.events.DLT` records are dedup-blocked by construction    | Gate dedup key (step 4) is already set before Java sees the result, so detectors never re-run on re-drive                                                                                                                                             | `ALERT_UNDURABLE` outcomes are rebuilt into the outbox; other post-gate failures park for an operator (ADR-26)                               |
+| Corpus vectors are placeholders; v1 retrieval ignores them                  | V3 seeds three placeholder vectors (`setseed(0.42)`), not real embeddings; v1 looks up by exact `rule_name`. `corpus_mode` on verdicts still records the seed's vector provenance (undecided). V3 is immutable once applied to a persistent database. | Keyed lookup makes no embedding call; the dormant similarity path stays off (ADR-30)                                                         |
 
 ---
 

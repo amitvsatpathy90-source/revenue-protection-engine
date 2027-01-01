@@ -11,3 +11,9 @@ rpe:
 logging:
   level:
     io.github.resilience4j.circuitbreaker: DEBUG
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false

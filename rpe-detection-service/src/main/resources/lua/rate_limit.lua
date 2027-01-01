@@ -1,3 +1,4 @@
+---@diagnostic disable: undefined-global
 --[[
   RPE Distributed Rate Limiter — atomic token bucket, one round-trip per acquire (ADR-24).
 

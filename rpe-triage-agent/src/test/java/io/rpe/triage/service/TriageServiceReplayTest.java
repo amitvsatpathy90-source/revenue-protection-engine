@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * §7 replay test — the ordering invariant "that costs money when wrong" (rules §2).
- *
+ * <p>
  * Redelivery of the same alert_id must NOT trigger a second LLM invocation: the inbox
  * INSERT ON CONFLICT runs before the agent loop, so a duplicate short-circuits. The
  * LLM-call counter on the stub model is the ground truth.
@@ -31,7 +31,9 @@ class TriageServiceReplayTest {
     private final ObjectMapper objectMapper = TriageTestSupport.objectMapper();
 
     @AfterEach
-    void tearDown() { vt.close(); }
+    void tearDown() {
+        vt.close();
+    }
 
     private TriageService service(TriageTestSupport.StubChatModel model,
                                   TriageTestSupport.InMemoryInbox inbox,
@@ -85,6 +87,20 @@ class TriageServiceReplayTest {
     }
 
     @Test
+    void llmFailureIsCountedUnderItsReason() {
+        var model = new TriageTestSupport.StubChatModel("not-json");
+        var service = service(model, new TriageTestSupport.InMemoryInbox(),
+                new TriageTestSupport.CapturingPublisher());
+
+        service.process(TriageTestSupport.alert("velocity"));
+
+        assertThat(registry.get("triage.verdicts")
+                .tags("triage_status", TriagedAlertMessage.STATUS_DEGRADED_RULE_BASED,
+                        "reason", "schema-validation")
+                .counter().count()).isEqualTo(1.0);
+    }
+
+    @Test
     void distinctAlertsEachInvokeTheLlmOnce() {
         var model = new TriageTestSupport.StubChatModel(TriageTestSupport.VALID_VERDICT_JSON);
         var inbox = new TriageTestSupport.InMemoryInbox();
@@ -114,7 +130,8 @@ class TriageServiceReplayTest {
         assertThat(model.calls.get()).isEqualTo(1);
         assertThat(publisher.published).isEmpty();
         assertThat(inbox.statusById).containsEntry(alert.alertId(), "PENDING_TRIAGE");
-        assertThat(registry.counter("triage.verdicts", "triage_status", "PUBLISH_FAILED").count())
+        assertThat(registry.get("triage.verdicts")
+                .tags("triage_status", "PUBLISH_FAILED", "reason", "none").counter().count())
                 .isEqualTo(1.0);
     }
 }

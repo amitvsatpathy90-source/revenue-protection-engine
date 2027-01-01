@@ -76,9 +76,10 @@ class RagEvalPgVectorIntegrationTest {
      * Isolated evaluation database, built from the project's PostgreSQL Dockerfile.
      * JIT is disabled to match the project's canonical database startup.
      */
+    @SuppressWarnings("resource") // Container lifecycle is managed by JUnit @Testcontainers / @Container
     @Container
     static final GenericContainer<?> POSTGRES = new GenericContainer<>(
-            new ImageFromDockerfile("rpe-postgres:16.3-pgvector", false)
+            new ImageFromDockerfile("rpe-postgres:16.16-pgvector-0.8.7", false)
                     .withFileFromPath(".", POSTGRES_BUILD_CONTEXT))
             .withEnv("POSTGRES_DB", "rpe")
             .withEnv("POSTGRES_USER", "rpe")
@@ -202,7 +203,7 @@ class RagEvalPgVectorIntegrationTest {
                             embeddings,
                             DEDUP_COSINE_THRESHOLD));
 
-            for (double delta : new double[] {0.02, 0.05, 0.10}) {
+            for (double delta : new double[]{0.02, 0.05, 0.10}) {
                 selectors.put("Floor(" + delta + ")",
                         new RelativeFloorSelector(delta, new TopKSelector()));
                 selectors.put("Floor(" + delta + ")+dedup(0.90)",
@@ -257,15 +258,15 @@ class RagEvalPgVectorIntegrationTest {
         for (var chunk : corpus) {
             jdbc.update(
                     """
-                    INSERT INTO rag_eval_corpus (
-                        id,
-                        rule_name,
-                        cluster_id,
-                        content,
-                        relevance_grade,
-                        embedding)
-                    VALUES (?, ?, ?, ?, ?, ?::vector)
-                    """,
+                            INSERT INTO rag_eval_corpus (
+                                id,
+                                rule_name,
+                                cluster_id,
+                                content,
+                                relevance_grade,
+                                embedding)
+                            VALUES (?, ?, ?, ?, ?, ?::vector)
+                            """,
                     chunk.id(),
                     chunk.ruleName(),
                     chunk.clusterId(),

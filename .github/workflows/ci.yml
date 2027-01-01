@@ -1,4 +1,4 @@
-# CI: per-service verify on every push/PR (matrix — the four services are independent siblings,
+# CI: per-service verify on every push/PR (matrix — the five services are independent siblings,
 # "build lifecycles are NOT reactor-aggregated", ADR-17 §3.5); image push to ECR only on main.
 #
 # AWS access is OIDC role assumption (no stored AWS keys — chaosforge-infra foundation/iam-oidc.tf).
@@ -56,9 +56,10 @@ jobs:
           bash scripts/check-migration-safety.sh \
             rpe-detection-service/src/main/resources/db/migration \
             rpe-alert-service/src/main/resources/db/migration \
-            rpe-triage-agent/src/main/resources/db/migration
+            rpe-triage-agent/src/main/resources/db/migration \
+            rpe-ingest-service/src/main/resources/db/migration
 
-  # Cross-POM pin alignment (CHANGELOG v1.15). The four POMs are standalone by design
+  # Cross-POM pin alignment (CHANGELOG v1.15). The five POMs are standalone by design
   # (ADR-17 §3.5 — no shared parent/BOM to hold pins), so this gate turns version alignment
   # from a convention into a build fact: any coordinate declared in ≥2 POMs must resolve to
   # one version, and all io.github.resilience4j artifacts must share one version repo-wide
@@ -69,13 +70,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/check-pin-drift.py rpe-*/pom.xml
 
+  # Compose pins v2.52.0; ECS image pins v2.55.1. Update when deployment pins change.
+  prometheus-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate Prometheus configs and triage alerts
+        run: |
+          # Non-credential placeholder satisfies credentials_file during static validation; no scrape/deployment.
+          printf '%s\n' 'ci-placeholder' > "$RUNNER_TEMP/scrape_token"
+          for version in v2.52.0 v2.55.1; do
+            for config in monitoring/prometheus.yml monitoring/prometheus.services.yml; do
+              docker run --rm \
+                -v "$GITHUB_WORKSPACE/$config:/etc/prometheus/prometheus.yml:ro" \
+                -v "$GITHUB_WORKSPACE/monitoring/rules:/etc/prometheus/rules:ro" \
+                -v "$RUNNER_TEMP/scrape_token:/etc/prometheus/scrape_token:ro" \
+                --entrypoint /bin/promtool \
+                "prom/prometheus:${version}" \
+                check config /etc/prometheus/prometheus.yml
+            done
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE:/workspace:ro" \
+              -w /workspace \
+              --entrypoint /bin/promtool \
+              "prom/prometheus:${version}" \
+              test rules monitoring/tests/triage.rules.test.yml
+          done
+
   verify:
     runs-on: ubuntu-latest
     strategy:
       # Service verifications are independent; retain results from all matrix entries on failure.
       fail-fast: false
       matrix:
-        service: [ rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent ]
+        service: [ rpe-detection-service, rpe-relay-service, rpe-alert-service, rpe-triage-agent, rpe-ingest-service ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -83,7 +111,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      # Build the triage Testcontainers image separately to expose Dockerfile and APT failures
+      # Build the triage Testcontainers image separately so image-build failures surface
       # before Maven reports them through the integration-test image-fetch exception.
       - name: Build pgvector integration-test image
         if: ${{ matrix.service == 'rpe-triage-agent' }}
@@ -91,7 +119,7 @@ jobs:
           docker build \
             --progress=plain \
             --no-cache \
-            --tag rpe-postgres:16.3-pgvector \
+            --tag rpe-postgres:16.16-pgvector-0.8.7 \
             --file deploy/postgres/Dockerfile \
             deploy/postgres
       - name: Verify
@@ -117,6 +145,8 @@ jobs:
             repo: rpe/alert
           - dir: rpe-triage-agent
             repo: rpe/triage
+          - dir: rpe-ingest-service
+            repo: rpe/ingest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # - name: Debug OIDC token claims

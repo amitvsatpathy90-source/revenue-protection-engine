@@ -13,6 +13,7 @@ global:
 rule_files:
   - /etc/prometheus/rules/dlt.rules.yml
   - /etc/prometheus/rules/redis.rules.yml
+  - /etc/prometheus/rules/triage.rules.yml
 
 # Scrapes authenticate as an OAuth2 Resource Server client (ADR-19): each /actuator/prometheus
 # requires a JWT with scope `metrics:scrape`. LAB uses a static bearer token mounted at
@@ -47,6 +48,15 @@ scrape_configs:
   - job_name: rpe-triage
     static_configs:
       - targets: ["rpe-triage-agent:8081"]
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/scrape_token
+
+  # Webhook ingest (ADR-33). Scraped on the management port (9084), not the public webhook port.
+  - job_name: rpe-ingest
+    static_configs:
+      - targets: ["rpe-ingest-service:9084"]
     metrics_path: /actuator/prometheus
     authorization:
       type: Bearer
