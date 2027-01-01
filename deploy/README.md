@@ -75,7 +75,7 @@ GRANT SELECT ON processed_alerts TO triage_role;
 
 - The canonical compose mounts [`prometheus.services.yml`](../monitoring/prometheus.services.yml). It scrapes
   `rpe-detection-service:8080`, `rpe-relay-service:8082`, `rpe-alert-service:8083`, `rpe-triage-agent:8081`,
-  `rpe-triage-agent:8081` and `rpe-ingest-service:9084`
+  and `rpe-ingest-service:9084`
 - The root dev compose uses [`prometheus.yml`](../monitoring/prometheus.yml), with detection on the host at
   `host.docker.internal:8080`.
 - Each service exposes `/actuator/prometheus`. Aggregation happens at the scrape layer (ADR-17 §6).

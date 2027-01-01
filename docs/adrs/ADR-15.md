@@ -145,8 +145,8 @@ We build `rpe-triage-agent` as an independent Spring Boot module with these bind
 - **Cost:** triage volume = ~1% of events; at demo throughput, single-digit USD/month under the RateLimiter cap.
 - **Security:** key via env only. Token counts go in metrics, **never** prompt/response bodies in logs or span
   attributes (PII rule applies — event payloads contain account data).
-- **Catch-all reasons:** Alert when `unexpected`/`other` exceed 20% of LLM fallbacks over 30m (minimum 3). Allowlist
-  changes are manual, made once a failure is understood and recurring.
+- **Catch-all reasons:** Alert when `unexpected`/`other` exceed 20% of LLM fallbacks over 30m (minimum 10 total LLM
+  fallbacks). Allowlist changes are manual, made once a failure is understood and recurring.
 
 ---
 

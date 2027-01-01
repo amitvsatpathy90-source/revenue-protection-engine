@@ -234,14 +234,14 @@ data:
             expr: |
               sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason=~"unexpected|other"}[30m]))
                 / clamp_min(sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[30m])), 1) > 0.2
-              and sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason=~"unexpected|other"}[30m])) >= 3
+              and sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason=~"unexpected|other"}[30m])) >= 10
             for: 5m
             labels:
               severity: warning
               area: triage
             annotations:
               summary: "Unclassified share of triage fallbacks is high"
-              description: "No sweep invocation has returned normally in 5m. Check the scheduler and Postgres; capture a thread dump if a sweep appears hung."
+              description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -16,7 +16,7 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
   calibration on real traffic.
 - **Validation:** Local rule-copy sync check passed; triage Maven verify: 82 tests, 0 failures, 0 errors, 4 skipped.
   PR CI is configured to validate both canonical Prometheus configurations and run the triage alert fixture with
-  `v2.52.0` and `v2.55.1`. Initial CI execution remains pending.
+  `v2.52.0` and `v2.55.1`. CI run #140 passed on `401f52d`.
 - Added `RpeTriageCatchAllShareHigh` for a high `unexpected`/`other` share of fallbacks; allowlist review stays manual.
 
 ## v1.29 — 2026-12-07

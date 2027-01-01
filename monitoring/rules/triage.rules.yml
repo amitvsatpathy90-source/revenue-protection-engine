@@ -12,7 +12,7 @@ groups:
               (sum(increase(triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[6h] offset 10m))
               / clamp_min(sum(increase(triage_verdicts_total{triage_status=~"LLM_TRIAGED|DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[6h] offset 10m)), 1) or vector(0))
           ) > 0.2
-          and sum(increase(triage_verdicts_total{triage_status=~"LLM_TRIAGED|DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[10m])) >= 5
+          and sum(increase(triage_verdicts_total{triage_status=~"LLM_TRIAGED|DEGRADED_RULE_BASED",reason!="stale-pending-sweep"}[10m])) >= 10
         for: 5m
         labels:
           severity: warning
