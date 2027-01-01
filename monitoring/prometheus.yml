@@ -6,6 +6,7 @@ global:
 rule_files:
   - /etc/prometheus/rules/dlt.rules.yml
   - /etc/prometheus/rules/redis.rules.yml
+  - /etc/prometheus/rules/triage.rules.yml
 
 # ADR-19: /actuator/prometheus requires a JWT with scope `metrics:scrape` on every service, so
 # each job carries a bearer token from /etc/prometheus/scrape_token (materialized by the compose

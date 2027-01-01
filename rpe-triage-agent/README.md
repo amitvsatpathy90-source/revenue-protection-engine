@@ -73,11 +73,17 @@ detection and relay. It does not exercise the full pipeline.
 |-------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | `triage_llm_latency_seconds{provider,outcome}`  | Per-call LLM latency; outcome ∈ success/timeout/circuit_open/bulkhead_full/rate_limited/error |
 | `triage_tool_rounds`                            | Agent loop rounds; saturation at 3 with low confidence = assumption #3 failing (ADR-15 §8)    |
-| `triage_verdicts_total{triage_status}`          | LLM_TRIAGED vs DEGRADED_RULE_BASED vs PUBLISH_FAILED — alert on fallback rate-of-change       |
+| `triage_verdicts_total{triage_status,reason}`   | LLM_TRIAGED vs DEGRADED_RULE_BASED vs PUBLISH_FAILED                                          |
 | `resilience4j_circuitbreaker_state{name="llm"}` | The §6.1 demo signal: slow provider ⇒ open ⇒ degraded verdicts still flow                     |
 | `triage_consumer_lag{group}`                    | Rising lag + open CB = provider degradation pair                                              |
 | `gen_ai_client_token_usage`                     | Cost signal (Spring AI observation)                                                           |
 | `triage_tool_account_mismatch{tool}`            | Tool asked for a non-alert account — live injection-attempt signal                            |
+
+Alerts (`monitoring/rules/triage.rules.yml`): `RpeTriageLlmFallbackRising`, `RpeTriageSweepRecovery`,
+`RpeTriagePublishFailing`, `RpeTriageSweepFailing`, `RpeTriageSweepStale`. Rule tests: `promtool test rules monitoring/tests/triage.rules.test.yml`.
+
+Limits: a sustained LLM outage is absorbed into the 6h baseline and the alert resolves; watch the circuit
+breaker too. A fresh deploy with no LLM can fire once. A sweep rollback can recount a recovery.
 
 ```bash
 curl -s http://localhost:8081/actuator/prometheus | grep -E "resilience4j_circuitbreaker_state|gen_ai"

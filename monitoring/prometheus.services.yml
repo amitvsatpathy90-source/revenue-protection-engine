@@ -13,6 +13,7 @@ global:
 rule_files:
   - /etc/prometheus/rules/dlt.rules.yml
   - /etc/prometheus/rules/redis.rules.yml
+  - /etc/prometheus/rules/triage.rules.yml
 
 # Scrapes authenticate as an OAuth2 Resource Server client (ADR-19): each /actuator/prometheus
 # requires a JWT with scope `metrics:scrape`. LAB uses a static bearer token mounted at

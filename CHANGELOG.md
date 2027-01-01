@@ -3,6 +3,18 @@
 Version history for revenue-protection-engine. Newest first. Each entry is a documentation/design
 milestone; test counts are per service (detection / relay / alert / triage) at that point in time.
 
+## v1.30 — 2027-01-01
+
+`rpe-triage-agent` fallback and sweep alerting (ADR-15):
+
+- `triage.verdicts` gains a bounded `reason` tag; series are registered at startup.
+- The sweep now counts per-row publish failures and whole-sweep failures, and exposes
+  `triage.sweep.last.success.seconds`.
+- `monitoring/rules/triage.rules.yml`: alerts for rising LLM fallback share, sweep recovery, publish failure, sweep
+  failure and stale sweep; mirrored in the k8s ConfigMap and loaded by both compose Prometheus configs.
+- Not done: alert on a down triage target, AWS Prometheus rules (sibling repo), threshold calibration on real traffic.
+- **Tests:** Prometheus rule tests and rules sync check pass; triage Java tests added, not yet run.
+
 ## v1.29 — 2026-12-07
 
 `rpe-ingest-service` image publishing (ADR-33):

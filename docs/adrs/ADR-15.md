@@ -135,6 +135,8 @@ We build `rpe-triage-agent` as an independent Spring Boot module with these bind
   `resilience4j_circuitbreaker_state` + state-transition events {name="llm"}; `triage_consumer_lag` {group}; Spring AI
   `gen_ai.client.token.usage`
   {type=input|output} as the cost signal. Alert on fallback-rate rate-of-change, not level.
+  `triage_verdicts_total` also carries a bounded `reason` label. LLM fallbacks alert on rate-of-change; sweep
+  recoveries and publish failures are rare faults and alert on any occurrence.
 - **Cost:** triage volume = ~1% of events; at demo throughput, single-digit USD/month under the RateLimiter cap.
 - **Security:** key via env only; token counts in metrics, **never** prompt/response bodies in logs or span attributes
   (PII rule applies — event payloads contain account data).
