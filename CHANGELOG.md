@@ -12,8 +12,12 @@ milestone; test counts are per service (detection / relay / alert / triage) at t
   `triage.sweep.last.success.seconds`.
 - `monitoring/rules/triage.rules.yml`: alerts for rising LLM fallback share, sweep recovery, publish failure, sweep
   failure and stale sweep; mirrored in the k8s ConfigMap and loaded by both compose Prometheus configs.
-- Not done: alert on a down triage target, AWS Prometheus rules (sibling repo), threshold calibration on real traffic.
-- **Tests:** Prometheus rule tests and rules sync check pass; triage Java tests added, not yet run.
+- Not done: alert on a down triage target, cloud-provider Prometheus rule packaging (sibling repo), threshold
+  calibration on real traffic.
+- **Validation:** Local rule-copy sync check passed; triage Maven verify: 82 tests, 0 failures, 0 errors, 4 skipped.
+  PR CI is configured to validate both canonical Prometheus configurations and run the triage alert fixture with
+  `v2.52.0` and `v2.55.1`. Initial CI execution remains pending.
+- Added `RpeTriageCatchAllShareHigh` for a high `unexpected`/`other` share of fallbacks; allowlist review stays manual.
 
 ## v1.29 — 2026-12-07
 

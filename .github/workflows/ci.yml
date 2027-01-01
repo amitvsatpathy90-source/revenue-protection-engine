@@ -70,6 +70,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/check-pin-drift.py rpe-*/pom.xml
 
+  # Compose pins v2.52.0; ECS image pins v2.55.1. Update when deployment pins change.
+  prometheus-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate Prometheus configs and triage alerts
+        run: |
+          # Non-credential placeholder satisfies credentials_file during static validation; no scrape/deployment.
+          printf '%s\n' 'ci-placeholder' > "$RUNNER_TEMP/scrape_token"
+          for version in v2.52.0 v2.55.1; do
+            for config in monitoring/prometheus.yml monitoring/prometheus.services.yml; do
+              docker run --rm \
+                -v "$GITHUB_WORKSPACE/$config:/etc/prometheus/prometheus.yml:ro" \
+                -v "$GITHUB_WORKSPACE/monitoring/rules:/etc/prometheus/rules:ro" \
+                -v "$RUNNER_TEMP/scrape_token:/etc/prometheus/scrape_token:ro" \
+                --entrypoint /bin/promtool \
+                "prom/prometheus:${version}" \
+                check config /etc/prometheus/prometheus.yml
+            done
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE:/workspace:ro" \
+              -w /workspace \
+              --entrypoint /bin/promtool \
+              "prom/prometheus:${version}" \
+              test rules monitoring/tests/triage.rules.test.yml
+          done
+
   verify:
     runs-on: ubuntu-latest
     strategy:

@@ -16,6 +16,8 @@ Consequences of the freeze:
 - New alert rules, dashboards, service env vars, or schema changes are **not** back-ported by default. Exception:
   `rpe-ingest-service` (ADR-33) was added on 2026-12-06 (`services/34-ingest.yaml`, the `ingest_role` wiring in `db/`,
   `netpol/41-allow-paths.yaml`, the `rpe-ingest` scrape job). The other manifests remain at delivery values.
+- The ConfigMap rule copy in `observability/54-prometheus.yaml` is a ticket-specific PE2E-54 exhibit update, not a
+  resumption of ongoing parity maintenance.
 
 The superseded OTel Instrumentation CR formerly at `observability/52-instrumentation.yaml` lives at [`superseded/52-instrumentation.yaml`][otel-cr] (ADR-25).
 

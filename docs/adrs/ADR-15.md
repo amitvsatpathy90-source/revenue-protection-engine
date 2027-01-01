@@ -2,9 +2,9 @@
 asset_id: adr-15-ai-triage-agent-spring-ai-advisory-only
 asset_path: docs/adrs/ADR-15.md
 asset_type: adr
-version: 1.3.0
+version: 1.4.0
 created: 2026-06-12
-last_updated: 2026-11-21
+last_updated: 2027-01-01
 status: ACCEPTED
 reversal_cost: LOW
 tags: [ triage, spring-ai, llm, advisory-only, resilience4j, rpe-triage-agent ]
@@ -40,8 +40,8 @@ not be diluted.
 
 Real fraud platforms pair deterministic detection with probabilistic triage: an analyst-facing layer that explains *why*
 an alert matters, pulls supporting evidence, and assigns severity. An agentic LLM with tool access is a credible
-implementation of that layer — and a portfolio-relevant one — **provided** it is architecturally quarantined from the
-correctness path.
+implementation of that layer, and a portfolio-relevant one. The condition is that it is architecturally quarantined from
+the correctness path.
 
 ### 2.1 Forces in tension
 
@@ -67,17 +67,17 @@ We build `rpe-triage-agent` as an independent Spring Boot module with these bind
    (reads `processed_alerts`); Phase 2: `geoContext(lat, lon)`, `merchantAggregate(merchant_id)`.
 5. **Idempotency:** inbox pattern — `INSERT INTO triaged_alerts(alert_id, …) ON CONFLICT DO NOTHING` **before** the LLM
    call; conflict ⇒ skip. Keyed on the deterministic UUIDv5 `alert_id` (ADR-13 dividend).
-6. **Resilience (binding config, no global defaults):** TimeLimiter 12s hard cap; CircuitBreaker on **slow-call rate**
-   (slow ≥ 8s, threshold 50%) in addition to error rate; Bulkhead 5 concurrent calls; RateLimiter as billing breaker
-   (per-minute call cap from env); Retry max 2, exponential backoff, **only** on transport/429/5xx — never on
+6. **Resilience (binding config, no global defaults):** TimeLimiter 12s hard cap. CircuitBreaker on **slow-call rate**
+   (slow ≥ 8s, threshold 50%) in addition to error rate. Bulkhead 5 concurrent calls. RateLimiter as billing breaker
+   (per-minute call cap from env). Retry max 2, exponential backoff, **only** on transport/429/5xx — never on
    content/parse failures.
 7. **Degraded mode:** CB open, retry exhaustion, or schema-validation failure ⇒ emit verdict with
    `triage_status=DEGRADED_RULE_BASED` and static severity mapped from rule type. Alerts are never dropped or delayed
    indefinitely by LLM unavailability.
 8. **Injection containment:** raw event free-text (merchant name, memo) is passed only as fenced *data*, never
-   concatenated into the system prompt; output bound to a Java record via Spring AI structured output, rejected on parse
-   failure; every `evidence[]` entry must reference a tool-call ID from this run — unreferenced claims are dropped by a
-   validator.
+   concatenated into the system prompt. Output is bound to a Java record via Spring AI structured output and rejected on
+   parse failure. Every `evidence[]` entry must reference a tool-call ID from this run — unreferenced claims are dropped
+   by a validator.
 9. **Runtime:** single MVC + virtual-threads surface. Blocking `ChatClient` call on a VT, wrapped in the R4j stack
    (TimeLimiter via `CompletableFuture` on the VT executor). No WebFlux in this module.
 10. **Provider:** abstracted behind Spring AI; key via env (`SPRING_AI_*`), never committed. Local-model fallback is out
@@ -120,8 +120,8 @@ We build `rpe-triage-agent` as an independent Spring Boot module with these bind
   `N × per_instance`, same shape as ADR-03's limitation).
 - **Non-deterministic output.** Same alert ⇒ different narrative on reprocess. Bounded by inbox dedup; accepted as
   advisory-tier residual.
-- **New secret in the environment** (provider API key) — breaks the prior "no API billing" workspace posture; requires a
-  hard monthly cap at the provider.
+- **New secret in the environment** (provider API key). It breaks the prior "no API billing" workspace posture and
+  requires a hard monthly cap at the provider.
 - **Prompt-injection surface exists permanently;** mitigations bound blast radius to advisory metadata but cannot
   eliminate the class.
 - **Second deployable** raises local-stack memory pressure on the 8GB host; triage module must not run concurrently with
@@ -129,17 +129,24 @@ We build `rpe-triage-agent` as an independent Spring Boot module with these bind
 
 ### 5.3 Operational impact
 
-- **Observability (locked signals, with labels):** `triage_llm_latency_seconds` histogram {provider, outcome};
-  `triage_tool_rounds` histogram; `triage_verdicts_total` {triage_status}; `triage_verdict_signal_total`
-  {signal=EVIDENCE_STRIPPED|EVIDENCE_PARTIAL_DROP|NO_EVIDENCE} (diagnostic, not a gate);
-  `resilience4j_circuitbreaker_state` + state-transition events {name="llm"}; `triage_consumer_lag` {group}; Spring AI
-  `gen_ai.client.token.usage`
-  {type=input|output} as the cost signal. Alert on fallback-rate rate-of-change, not level.
-  `triage_verdicts_total` also carries a bounded `reason` label. LLM fallbacks alert on rate-of-change; sweep
-  recoveries and publish failures are rare faults and alert on any occurrence.
+- **Observability (locked signals, with labels):** `triage_llm_latency_seconds` histogram {provider, outcome}.
+  `triage_tool_rounds` histogram. `triage_verdicts_total` {triage_status,reason}. `triage_verdict_signal_total`
+  {signal=EVIDENCE_STRIPPED|EVIDENCE_PARTIAL_DROP|NO_EVIDENCE} (diagnostic, not a gate).
+  `resilience4j_circuitbreaker_state` + state-transition events {name="llm"}. `triage_consumer_lag` {group}. Spring AI
+  `gen_ai.client.token.usage` {type=input|output} as the cost signal. Alert on fallback-rate rate-of-change, not level.
+  LLM fallbacks alert on rate-of-change; sweep recoveries and publish failures are rare faults and alert on any
+  occurrence.
+- **Sweep metric semantics:** The `reason` label is bounded; `stale-pending-sweep` distinguishes sweep recovery from LLM
+  fallback, while per-row publish failures use `PUBLISH_FAILED`. Whole-sweep invocation failures increment
+  `triage_sweep_failures_total`. `triage_sweep_last_success_seconds` is initialized at startup and refreshed after the
+  whole invocation returns normally. A normal return can still include per-row failures and does not prove every row was
+  published. Implemented in `TriageVerdictMetrics.java` and `PendingTriageSweep.java`; covered by
+  `TriageVerdictMetricsTest.java` and `PendingTriageSweepTest.java`.
 - **Cost:** triage volume = ~1% of events; at demo throughput, single-digit USD/month under the RateLimiter cap.
-- **Security:** key via env only; token counts in metrics, **never** prompt/response bodies in logs or span attributes
-  (PII rule applies — event payloads contain account data).
+- **Security:** key via env only. Token counts go in metrics, **never** prompt/response bodies in logs or span
+  attributes (PII rule applies — event payloads contain account data).
+- **Catch-all reasons:** Alert when `unexpected`/`other` exceed 20% of LLM fallbacks over 30m (minimum 3). Allowlist
+  changes are manual, made once a failure is understood and recurring.
 
 ---
 
@@ -191,12 +198,12 @@ is disposable), no core-pipeline change, no external contract.
 
 ## 8. Validating Assumptions
 
-| # | Assumption                                                                                      | Status                                                                                                                                                                                                                                                                                   | What would invalidate it                                                                   |
-|---|-------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|
-| 1 | Spring AI structured output reliably binds to records at low temperature with current providers | UNVERIFIED — verify against Spring AI release notes notes at implementation time (§4 of operating contract)                                                                                                                                                                              | High parse-failure rate ⇒ add repair-reprompt step or reconsider framework                 |
-| 2 | `ChatClient` blocking call on a VT does not pin the carrier                                     | INFERRED — Spring AI 2.0's `OpenAiChatModel` runs on the official OpenAI Java SDK (OkHttp/Okio), **not** Spring `RestClient` (see `LlmResilienceConfig.isRetryableLlmException` — the retry rewrite established this); profile the OkHttp dispatcher via JFR/`tracePinnedThreads` in dev | Pinning observed ⇒ move LLM calls to a small dedicated platform pool (same remedy as JDBC) |
-| 3 | 3 tool rounds suffice for useful triage                                                         | INFERRED                                                                                                                                                                                                                                                                                 | `triage_tool_rounds` histogram saturating at cap with low-confidence verdicts              |
-| 4 | ~1% alert rate holds, keeping cost trivial                                                      | VERIFIED — lab generator config                                                                                                                                                                                                                                                          | Alert-storm scenarios; covered by §6.3                                                     |
+| # | Assumption                                                                                      | Status                                                                                                                                                                                                                                                                                 | What would invalidate it                                                                   |
+|---|-------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|
+| 1 | Spring AI structured output reliably binds to records at low temperature with current providers | UNVERIFIED — verify against Spring AI release notes at implementation time (§4 of operating contract)                                                                                                                                                                                  | High parse-failure rate ⇒ add repair-reprompt step or reconsider framework                 |
+| 2 | `ChatClient` blocking call on a VT does not pin the carrier                                     | INFERRED — Spring AI 2.0's `OpenAiChatModel` runs on the official OpenAI Java SDK (OkHttp/Okio), **not** Spring `RestClient`. See `LlmResilienceConfig.isRetryableLlmException`; the retry rewrite established this. Profile the OkHttp dispatcher via JFR/`tracePinnedThreads` in dev | Pinning observed ⇒ move LLM calls to a small dedicated platform pool (same remedy as JDBC) |
+| 3 | 3 tool rounds suffice for useful triage                                                         | INFERRED                                                                                                                                                                                                                                                                               | `triage_tool_rounds` histogram saturating at cap with low-confidence verdicts              |
+| 4 | ~1% alert rate holds, keeping cost trivial                                                      | VERIFIED — lab generator config                                                                                                                                                                                                                                                        | Alert-storm scenarios; covered by §6.3                                                     |
 
 ---
 
@@ -205,8 +212,8 @@ is disposable), no core-pipeline change, no external contract.
 - **Module:** `rpe-triage-agent/` — own `pom.xml`, port 8081, own Dockerfile; compose profile `triage`.
 - **Anchors:** `TriageAgent` (ChatClient orchestration), `TriageTools` (`@Tool` methods), `TriageVerdict` record (output
   schema), `EvidenceValidator`, `DegradedTriageFallback`, `resilience4j` config under `triage.llm.*`.
-- **Order of work:** inbox + consumer + degraded path FIRST (the system must be correct with the LLM permanently
-  absent), then the agent loop, then tools.
+- **Order of work:** inbox + consumer + degraded path FIRST. The system must be correct with the LLM permanently absent.
+  Then the agent loop, then tools.
 - **Docs deltas:** Architecture Spec v1.1 (done), `ADR-15.md` (new).
 
 ---
@@ -220,9 +227,10 @@ is disposable), no core-pipeline change, no external contract.
 
 ## Changelog
 
-| Version | Date       | Author | Description                                                                                                                                                                                                                                                                                                                                                                                               |
-|---------|------------|--------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1.0.0   | 2026-06-12 | @amit  | Initial draft — status PROPOSED                                                                                                                                                                                                                                                                                                                                                                           |
-| 1.1.0   | 2026-07-04 | @amit  | Doc-drift audit correction: flipped Status PROPOSED → ACCEPTED. Implementation completed and has been treated as settled fact by ADR-17 (§Stage 0), ADR-18, ADR-23, ADR-24, Architecture Spec, README.md, and `ADR-15.md` since 2026-06-17 — the status field was the only place still saying otherwise. Removed the dangling `arch-decisions-log.md` cross-reference (file does not exist in this repo). |
-| 1.2.0   | 2026-11-14 | @amit  | Additive observability amendment: `triage_verdict_signal_total{signal}` added to §5.3 locked signals; §6.2 detection note updated. No decision change.                                                                                                                                                                                                                                                    |
-| 1.3.0   | 2026-11-21 | @amit  | Additive pointer: §3.10 partially superseded by ADR-31 (dev-only Ollama chat provider). No change to the advisory-only decision.                                                                                                                                                                                                                                                                          |
+| Version | Date       | Author | Description                                                                                                                                                                                                                                                                                                                                                                                                |
+|---------|------------|--------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.0.0   | 2026-06-12 | @amit  | Initial draft — status PROPOSED                                                                                                                                                                                                                                                                                                                                                                            |
+| 1.1.0   | 2026-07-04 | @amit  | Doc-drift audit correction: flipped Status PROPOSED → ACCEPTED. Implementation is complete. It has been treated as settled fact by ADR-17 (§Stage 0), ADR-18, ADR-23, ADR-24, Architecture Spec, README.md, and `ADR-15.md` since 2026-06-17. The status field was the only place still saying otherwise. Removed the dangling `arch-decisions-log.md` cross-reference (file does not exist in this repo). |
+| 1.2.0   | 2026-11-14 | @amit  | Additive observability amendment: `triage_verdict_signal_total{signal}` added to §5.3 locked signals; §6.2 detection note updated. No decision change.                                                                                                                                                                                                                                                     |
+| 1.3.0   | 2026-11-21 | @amit  | Additive pointer: §3.10 partially superseded by ADR-31 (dev-only Ollama chat provider). No change to the advisory-only decision.                                                                                                                                                                                                                                                                           |
+| 1.4.0   | 2027-01-01 | @amit  | Additive sweep observability amendment: bounded reason labels, separate per-row and whole-sweep failures, and normal-completion timestamp semantics. Catch-all share alert with manual allowlist review. No decision change.                                                                                                                                                                               |

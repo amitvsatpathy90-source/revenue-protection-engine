@@ -129,7 +129,7 @@ tests:
               instance: a
             exp_annotations:
               summary: "Stale-row sweep has not completed recently"
-              description: "No successful sweep for 5m. Take a thread dump and check Postgres."
+              description: "No sweep invocation has returned normally in 5m. Check the scheduler and Postgres; capture a thread dump if a sweep appears hung."
   # healthy sweep stays quiet
   - interval: 1m
     input_series:
@@ -139,3 +139,47 @@ tests:
       - eval_time: 12m
         alertname: RpeTriageSweepStale
         exp_alerts: []
+
+  # catch-all share high while fallback rate is flat
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+        values: '0+14x60'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+        values: '0+6x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: triage
+            exp_annotations:
+              summary: "Unclassified share of triage fallbacks is high"
+              description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
+      - eval_time: 45m
+        alertname: RpeTriageLlmFallbackRising
+        exp_alerts: []
+
+  # small catch-all share stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+        values: '0+19x60'
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts: []
+
+  # below the volume floor stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="other"}'
+        values: '0x30 2x30'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: RpeTriageCatchAllShareHigh
+        exp_alerts: []
+
