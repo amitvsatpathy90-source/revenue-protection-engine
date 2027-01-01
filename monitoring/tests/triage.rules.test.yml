@@ -183,53 +183,51 @@ tests:
         alertname: RpeTriageCatchAllShareHigh
         exp_alerts: []
 
-      # 3 of 3 is below the total-volume floor
-      - interval: 1m
-        input_series:
-          - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
-            values: '0x30 3x30'
-        alert_rule_test:
-          - eval_time: 45m
-            alertname: RpeTriageCatchAllShareHigh
-            exp_alerts: [ ]
+    # 3 of 3 is below the total-volume floor
+    - interval: 1m
+      input_series:
+        - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+          values: '0x30 3x30'
+      alert_rule_test:
+        - eval_time: 45m
+          alertname: RpeTriageCatchAllShareHigh
+          exp_alerts: [ ]
 
-      # 4 of 12 clears the floor and fires
-      - interval: 1m
-        input_series:
-          - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
-            values: '0x30 8x30'
-          - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
-            values: '0x30 4x30'
-        alert_rule_test:
-          - eval_time: 45m
-            alertname: RpeTriageCatchAllShareHigh
-            exp_alerts:
-              - exp_labels:
-                  severity: warning
-                  area: triage
-                exp_annotations:
-                  summary: "Unclassified share of triage fallbacks is high"
-                  description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
+    # 4 of 12 clears the floor and fires
+    - interval: 1m
+      input_series:
+        - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+          values: '0x30 8x30'
+        - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+          values: '0x30 4x30'
+      alert_rule_test:
+        - eval_time: 45m
+          alertname: RpeTriageCatchAllShareHigh
+          exp_alerts:
+            - exp_labels:
+                severity: warning
+                area: triage
+              exp_annotations:
+                summary: "Unclassified share of triage fallbacks is high"
+                description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
 
-      # old spike ages out of the 30m window
-      - interval: 1m
-        input_series:
-          - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
-            values: '0+1x90'
-          - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
-            values: '0+1x20 20x70'
-        alert_rule_test:
-          - eval_time: 25m
-            alertname: RpeTriageCatchAllShareHigh
-            exp_alerts:
-              - exp_labels:
-                  severity: warning
-                  area: triage
-                exp_annotations:
-                  summary: "Unclassified share of triage fallbacks is high"
-                  description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
-          - eval_time: 60m
-            alertname: RpeTriageCatchAllShareHigh
-            exp_alerts: [ ]
-
-
+    # old spike ages out of the 30m window
+    - interval: 1m
+      input_series:
+        - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="llm-error"}'
+          values: '0+1x90'
+        - series: 'triage_verdicts_total{triage_status="DEGRADED_RULE_BASED",reason="unexpected"}'
+          values: '0+1x20 20x70'
+      alert_rule_test:
+        - eval_time: 25m
+          alertname: RpeTriageCatchAllShareHigh
+          exp_alerts:
+            - exp_labels:
+                severity: warning
+                area: triage
+              exp_annotations:
+                summary: "Unclassified share of triage fallbacks is high"
+                description: "Review degradedReason in triaged_alerts and the 'LLM triage degraded' logs."
+        - eval_time: 60m
+          alertname: RpeTriageCatchAllShareHigh
+          exp_alerts: [ ]
